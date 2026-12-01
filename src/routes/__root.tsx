@@ -143,16 +143,42 @@ function RootShell({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * Invisible SVG that holds the "refraction" filter used by the Liquid Glass surfaces: slow, smooth
+ * noise pushes the pixels behind the glass sideways a little, like light bending in thick glass.
+ */
+function LiquidGlassDefs() {
+  return (
+    <svg aria-hidden="true" focusable="false" width="0" height="0" style={{ position: "absolute" }}>
+      <defs>
+        <filter id="lg-refract" x="0%" y="0%" width="100%" height="100%" colorInterpolationFilters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.006 0.01" numOctaves="2" seed="7" result="noise" />
+          <feGaussianBlur in="noise" stdDeviation="2.5" result="smooth" />
+          <feDisplacementMap in="SourceGraphic" in2="smooth" scale="22" xChannelSelector="R" yChannelSelector="G" />
+        </filter>
+      </defs>
+    </svg>
+  );
+}
+
+/** Refraction inside backdrop-filter works in Chromium only (not Safari, Firefox or iOS browsers). */
+function supportsRefraction(): boolean {
+  const ua = navigator.userAgent;
+  return /Chrome\//.test(ua) && !/CriOS|FxiOS|OPiOS|EdgiOS/.test(ua);
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
   useEffect(() => {
     setupPwa();
+    if (supportsRefraction()) document.documentElement.dataset.lg = "refract";
   }, []);
 
   return (
 
     <QueryClientProvider client={queryClient}>
+      <LiquidGlassDefs />
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
       <Outlet />
       <Toaster position="top-center" />

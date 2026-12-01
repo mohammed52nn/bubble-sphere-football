@@ -32,6 +32,19 @@ export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: 
   const glint = 11 + seededRandom(seed.id, 5) * 8;
   const showImage = Boolean(seed.image) && !imageFailed;
 
+  // The bright highlight on the glass follows the finger / mouse across the sphere.
+  const trackPointer = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const el = event.currentTarget;
+    const box = el.getBoundingClientRect();
+    if (!box.width) return;
+    el.style.setProperty("--mx", `${Math.min(88, Math.max(12, ((event.clientX - box.left) / box.width) * 100))}%`);
+    el.style.setProperty("--my", `${Math.min(88, Math.max(10, ((event.clientY - box.top) / box.height) * 100))}%`);
+  };
+  const resetPointer = (event: React.PointerEvent<HTMLButtonElement>) => {
+    event.currentTarget.style.removeProperty("--mx");
+    event.currentTarget.style.removeProperty("--my");
+  };
+
   return (
     <div
       className="absolute"
@@ -75,12 +88,16 @@ export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: 
             setSheen((value) => value + 1);
             playSound("tap");
           }}
+          onPointerMove={trackPointer}
           onPointerUp={() => setPressed(false)}
-          onPointerLeave={() => setPressed(false)}
+          onPointerLeave={(event) => {
+            setPressed(false);
+            resetPointer(event);
+          }}
           onClick={() => onOpen(seed)}
           aria-label={`عرض ملف اللاعب ${seed.displayName}`}
           className={cn(
-            "bubble-shell group relative block aspect-square w-full overflow-hidden rounded-full transition-[transform,translate,scale,box-shadow] duration-500 ease-[cubic-bezier(0.22,0.68,0.24,1)]",
+            "bubble-shell group relative block aspect-square w-full overflow-hidden rounded-full transition-[transform,translate,scale,box-shadow] duration-[600ms] ease-[cubic-bezier(0.34,1.56,0.64,1)]",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
             selected
               ? "-translate-y-1.5 scale-[1.08] shadow-[var(--shadow-lift)]"
@@ -107,17 +124,13 @@ export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: 
             </span>
           )}
 
-          {/* glass reflection */}
-          <span
-            className="pointer-events-none absolute inset-0 rounded-full"
-            style={{
-              background:
-                "linear-gradient(160deg, oklch(1 0 0 / 22%) 0%, transparent 34%, transparent 70%, oklch(0.8 0.1 224 / 16%) 100%)",
-            }}
-          />
-          {/* slow drifting specular highlight */}
+          {/* liquid-glass lens: bright edge, caustics, soft glow */}
+          <span className="bubble-lens pointer-events-none absolute inset-0 rounded-full" />
+          {/* slow drifting soft glow */}
           <span className="bubble-glint pointer-events-none absolute -inset-[15%] rounded-full" />
-          {/* thin silver-blue rim */}
+          {/* crisp highlight that follows the pointer */}
+          <span className="bubble-spec pointer-events-none absolute inset-0 rounded-full" />
+          {/* bright rim with faint colour fringes */}
           <span className="bubble-rim pointer-events-none absolute inset-0 rounded-full" />
           {sheen > 0 && (
             <span
@@ -136,7 +149,7 @@ export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: 
           />
 
           {/* name plate */}
-          <span className="absolute inset-x-1.5 bottom-[6%] rounded-full border border-silver/20 bg-background/55 px-1.5 py-[3px] text-center backdrop-blur-sm">
+          <span className="glass-chip absolute inset-x-1.5 bottom-[6%] rounded-full px-1.5 py-[3px] text-center">
             <span className="block truncate text-[11px] leading-tight font-medium text-foreground text-glow">
               {seed.displayName}
             </span>
