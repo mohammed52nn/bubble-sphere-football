@@ -1,5 +1,5 @@
 /* Football Bubbles service worker: offline app shell + static asset cache. */
-const VERSION = "fb-v1";
+const VERSION = "fb-v2";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const OFFLINE_URL = "/";
@@ -49,8 +49,12 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const response = await fetch(request);
-          const cache = await caches.open(SHELL);
-          cache.put(OFFLINE_URL, response.clone()).catch(() => {});
+          // Refresh the offline page only from a healthy visit to the home page itself:
+          // an error page or another route must never replace it.
+          if (response.ok && !response.redirected && url.pathname === OFFLINE_URL) {
+            const cache = await caches.open(SHELL);
+            cache.put(OFFLINE_URL, response.clone()).catch(() => {});
+          }
           return response;
         } catch {
           const cached = await caches.match(OFFLINE_URL);
