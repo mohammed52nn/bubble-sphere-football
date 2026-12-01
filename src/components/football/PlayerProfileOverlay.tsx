@@ -138,10 +138,10 @@ export function PlayerProfileOverlay({
       role="dialog"
       aria-modal="true"
       aria-label={`ملف اللاعب ${name}`}
-      className="animate-overlay-in fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background/75 backdrop-blur-xl"
+      className="animate-overlay-in fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background/70 backdrop-blur-2xl backdrop-saturate-150"
     >
       <div className="mx-auto min-h-full w-full max-w-xl pb-[max(2rem,env(safe-area-inset-bottom))]">
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-silver/10 bg-background/45 px-4 py-3 backdrop-blur-md">
+        <div className="glass-bar sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3">
           <button
             type="button"
             onClick={close}
@@ -227,6 +227,7 @@ export function PlayerProfileOverlay({
                   </span>
                 </span>
               )}
+              <span className="bubble-lens pointer-events-none absolute inset-0 rounded-full" aria-hidden />
               <span className="bubble-rim pointer-events-none absolute inset-0 rounded-full" aria-hidden />
             </div>
             <div className="min-w-0 pb-1">

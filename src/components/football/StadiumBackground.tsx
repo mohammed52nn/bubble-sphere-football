@@ -62,6 +62,14 @@ export function StadiumBackground() {
             "radial-gradient(120% 70% at 50% 18%, oklch(0.82 0.08 222 / 13%) 0%, transparent 60%)",
         }}
       />
+      {/* soft cool colour pools: glass needs something colourful to bend and tint */}
+      <div
+        className="absolute inset-0"
+        style={{
+          background:
+            "radial-gradient(55% 32% at 12% 78%, oklch(0.62 0.17 285 / 22%) 0%, transparent 70%), radial-gradient(50% 30% at 92% 46%, oklch(0.75 0.13 200 / 20%) 0%, transparent 70%)",
+        }}
+      />
       <div className="fog-layer absolute -inset-x-[10%] bottom-0 h-[70%]" />
       {PARTICLES.map((p, i) => (
         <span

@@ -25,6 +25,7 @@ export function LoadingOrb({ compact = false }: { compact?: boolean }) {
     >
       <div className={compact ? "relative h-12 w-12" : "relative h-20 w-20"}>
         <span className="bubble-shell absolute inset-0 rounded-full" />
+        <span className="bubble-lens bubble-rim pointer-events-none absolute inset-0 rounded-full" />
         <span className="animate-sonar absolute inset-0 rounded-full border border-primary/50" />
         <span
           className="animate-sonar absolute inset-0 rounded-full border border-primary/30"

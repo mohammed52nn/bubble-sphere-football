@@ -40,6 +40,7 @@ export function SmartLoaderScreen({ active, done, offline, failed, onRetry }: Bo
       <div className="glass-card animate-rise-in relative w-full max-w-xs px-6 py-8 text-center">
         <div className="relative mx-auto h-16 w-16">
           <span className="bubble-shell absolute inset-0 rounded-full" />
+          <span className="bubble-lens bubble-rim pointer-events-none absolute inset-0 rounded-full" />
           <span className="animate-sonar absolute inset-0 rounded-full border border-primary/50" />
           <span
             className="animate-sonar absolute inset-0 rounded-full border border-primary/30"
