@@ -70,30 +70,118 @@ export const NATIONS: NationDef[] = [
   N("Q30", "الولايات المتحدة", "امريكي", "امريكا", "usa", "american"),
 ];
 
-export type QueryIntent =
-  | { kind: "league"; league: LeagueDef }
-  | { kind: "nation"; nation: NationDef }
-  | { kind: "entity"; text: string };
+export interface PositionDef {
+  id: "goalkeeper" | "defender" | "midfielder" | "forward";
+  /** Arabic wording used in the "what we showed" sentence. */
+  label: string;
+  /** Matched (case-insensitive) against the English label of the player's Wikidata position. */
+  wikidataPattern: string;
+  keys: string[];
+  /** Words that identify the position in the built-in pack (Arabic), used when open data is unavailable. */
+  packWords: string[];
+}
 
-const FILLER = /\b(لاعبين|لاعبي|لاعبو|لاعب|نجوم|نجم|افضل|اشهر|منتخب|من|في|players?|best|top|stars?|from|of|the)\b/g;
+const POS = (id: PositionDef["id"], label: string, wikidataPattern: string, keys: string[], packWords: string[]): PositionDef => ({
+  id,
+  label,
+  wikidataPattern,
+  keys: keys.map(normAr),
+  packWords: packWords.map(normAr),
+});
+
+export const POSITIONS: PositionDef[] = [
+  POS("goalkeeper", "حراس المرمى", "goalkeeper", ["حارس مرمى", "حراس مرمى", "حراس المرمى", "حارس المرمى", "حراس", "حارس", "goalkeepers", "goalkeeper", "keepers", "keeper"], ["حارس"]),
+  POS("defender", "المدافعين", "defender|back", ["قلب دفاع", "قلوب دفاع", "مدافعين", "مدافعون", "مدافع", "ظهيرين", "ظهير", "defenders", "defender", "centre backs", "center backs", "centre back", "center back", "full backs", "fullbacks"], ["مدافع", "ظهير", "قلب دفاع"]),
+  POS("midfielder", "لاعبي الوسط", "midfield", ["لاعبي وسط", "لاعبين وسط", "لاعب وسط", "لاعبي الوسط", "خط الوسط", "خط وسط", "وسط ميدان", "midfielders", "midfielder"], ["وسط"]),
+  POS("forward", "المهاجمين", "forward|striker|winger", ["مهاجمين", "مهاجمون", "مهاجم", "هدافين", "هداف", "اجنحه", "جناح", "forwards", "forward", "strikers", "striker", "attackers", "attacker", "wingers", "winger"], ["مهاجم", "جناح"]),
+];
+
+/** Longest keys first, so "لاعب وسط" wins over a shorter overlapping key. */
+const POSITION_KEYS = POSITIONS.flatMap((position) => position.keys.map((key) => ({ position, key, words: key.split(" ") })))
+  .sort((a, b) => b.words.length - a.words.length || b.key.length - a.key.length);
+
+/** Take a position word out of the query (token-wise, so the remaining original spelling is untouched). */
+function extractPosition(tokens: string[]): { position: PositionDef | null; tokens: string[] } {
+  const norm = tokens.map(normAr);
+  for (const { position, words } of POSITION_KEYS) {
+    for (let i = 0; i + words.length <= norm.length; i++) {
+      if (words.every((word, j) => norm[i + j] === word)) {
+        return { position, tokens: [...tokens.slice(0, i), ...tokens.slice(i + words.length)] };
+      }
+    }
+  }
+  return { position: null, tokens };
+}
+
+export type QueryIntent =
+  | { kind: "league"; league: LeagueDef; position: PositionDef | null }
+  | { kind: "nation"; nation: NationDef; position: PositionDef | null }
+  | { kind: "position"; position: PositionDef }
+  | { kind: "entity"; text: string; position: PositionDef | null };
+
+// NOTE: JavaScript's \b does not work with Arabic letters, so words are compared one by one instead.
+const FILLER = new Set(
+  ["لاعبين", "لاعبي", "لاعبو", "لاعب", "نجوم", "نجم", "افضل", "اشهر", "منتخب", "من", "في", "الحاليين", "حاليا", "الان", "players", "player", "best", "top", "stars", "star", "from", "of", "the", "in"].map(normAr),
+);
+const withoutFiller = (text: string) => text.split(" ").filter((word) => word && !FILLER.has(word)).join(" ");
+/** Describing words that are never part of a name ("أفضل لاعبي ريال مدريد" → "ريال مدريد"). */
+const DESCRIPTORS = new Set(
+  ["لاعبين", "لاعبي", "لاعبو", "لاعب", "نجوم", "نجم", "افضل", "اشهر", "الحاليين", "حاليا", "الان", "players", "player", "best", "top", "stars", "star"].map(normAr),
+);
+const dropAl = (text: string) => text.replace(/(^| )ال(?=\p{L}{3,})/gu, "$1");
 
 /** Classify a free-text query without AI. League/nation by keyword; everything else is a name to resolve. */
 export function classifyQuery(query: string): QueryIntent {
-  const q = normAr(query);
+  const extracted = extractPosition(query.trim().split(/\s+/).filter(Boolean));
+  const position = extracted.position;
+  const q = normAr(extracted.tokens.join(" "));
+  const stripped = withoutFiller(q);
+  // Only a position word (maybe with "best"/"top"): a general "show me strikers" search.
+  if (!stripped) return position ? { kind: "position", position } : { kind: "entity", text: query.trim(), position: null };
+
   const padded = ` ${q} `;
   // Leagues first ("الدوري السعودي" must not be read as the nation "سعودي").
-  for (const league of LEAGUES) if (league.keys.some((k) => padded.includes(` ${k} `) || q === k)) return { kind: "league", league };
-  if (/\bدوري\b/.test(q) || /\bleague\b/.test(q)) {
+  for (const league of LEAGUES) if (league.keys.some((k) => padded.includes(` ${k} `) || q === k)) return { kind: "league", league, position };
+  if (q.split(" ").some((word) => word === "دوري" || word === "league")) {
     for (const nation of NATIONS) {
       const league = LEAGUES.find((l) => l.label.includes(nation.label));
-      if (league && nation.keys.some((k) => padded.includes(` ${k} `))) return { kind: "league", league };
+      if (league && nation.keys.some((k) => padded.includes(` ${k} `))) return { kind: "league", league, position };
     }
   }
-  const stripped = ` ${q.replace(FILLER, " ").replace(/\s+/g, " ").trim()} `;
+  const strippedBare = dropAl(stripped);
+  const paddedBare = ` ${dropAl(q)} `;
   for (const nation of NATIONS) {
-    if (nation.keys.some((k) => stripped.trim() === k || (padded.includes(` ${k} `) && stripped.trim().split(" ").length <= 2))) {
-      return { kind: "nation", nation };
-    }
+    const hit = nation.keys.some(
+      (k) =>
+        stripped === k ||
+        strippedBare === k ||
+        ((padded.includes(` ${k} `) || paddedBare.includes(` ${k} `)) && stripped.split(" ").length <= 2),
+    );
+    if (hit) return { kind: "nation", nation, position };
   }
-  return { kind: "entity", text: query.trim() };
+  const text = extracted.tokens.filter((token) => !DESCRIPTORS.has(normAr(token))).join(" ").trim();
+  return { kind: "entity", text: text || extracted.tokens.join(" ").trim() || query.trim(), position };
+}
+
+/** Unbiased shuffle (the `sort(() => Math.random() - 0.5)` trick favours some orders). */
+export function shuffled<T>(items: readonly T[]): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j] as T, copy[i] as T];
+  }
+  return copy;
+}
+
+/** Folded form for forgiving name comparison: accents, hamza, case and punctuation do not matter. */
+export const foldName = normAr;
+
+/** Roster entries whose names contain every word of the query (any order, any accent/hamza spelling). */
+export function rosterMatches<T extends { latinName: string; displayName: string }>(roster: readonly T[], query: string): T[] {
+  const words = foldName(query).split(" ").filter(Boolean);
+  if (!words.length) return [];
+  return roster.filter((player) => {
+    const hay = ` ${foldName(player.latinName)} ${foldName(player.displayName)} `;
+    return words.every((word) => hay.includes(word));
+  });
 }

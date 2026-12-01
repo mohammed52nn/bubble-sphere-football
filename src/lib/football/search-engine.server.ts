@@ -1,6 +1,7 @@
 /** Self-sufficient search engine: Wikidata + fixed keyword tables. No AI credits needed. */
 import { cacheGet, cacheSet, cached } from "./cache.server";
-import { classifyQuery } from "./query-classify";
+import { classifyQuery, normAr, shuffled, type PositionDef } from "./query-classify";
+import { packFor } from "./player-pack";
 import { ROSTER } from "./roster";
 import { wikiFetch } from "./wiki-fetch.server";
 
@@ -46,35 +47,42 @@ function toHits(rows: Record<string, string>[]): EngineHit[] {
   return hits;
 }
 
+/** SPARQL lines that keep only players whose Wikidata position label matches (e.g. "forward|striker|winger"). */
+const positionFilter = (position?: PositionDef | null) =>
+  position ? `?p wdt:P413 ?pos . ?pos rdfs:label ?posL FILTER(LANG(?posL)="en" && REGEX(?posL, "${position.wikidataPattern}", "i"))` : "";
+
 /** Current squad (stints without end date, started recently), most notable first. */
-async function squadOf(clubQid: string, limit = 9): Promise<EngineHit[]> {
+async function squadOf(clubQid: string, limit = 9, position?: PositionDef | null): Promise<EngineHit[]> {
   const rows = await sparql(`SELECT ?p ?en ?ar ?links ?teamL WHERE {
     ?p p:P54 ?st . ?st ps:P54 wd:${clubQid} . FILTER NOT EXISTS { ?st pq:P582 ?e }
     OPTIONAL { ?st pq:P580 ?start } FILTER(!BOUND(?start) || ?start <= NOW())
     FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank }
     ?p wdt:P106 wd:Q937857 ; wdt:P569 ?dob FILTER(YEAR(?dob) >= ${new Date().getUTCFullYear() - 40})
     ?p wikibase:sitelinks ?links .
+    ${positionFilter(position)}
     OPTIONAL { wd:${clubQid} rdfs:label ?teamL FILTER(lang(?teamL)="ar") }
     ${LABELS} } ORDER BY DESC(?links) LIMIT ${limit + 3}`);
   return toHits(rows).slice(0, limit);
 }
 
-async function leaguePlayers(leagueQid: string): Promise<EngineHit[]> {
+async function leaguePlayers(leagueQid: string, position?: PositionDef | null): Promise<EngineHit[]> {
   const rows = await sparql(`SELECT ?p ?en ?ar ?links ?teamL WHERE {
     ?team wdt:P118 wd:${leagueQid} . ?p p:P54 ?st . ?st ps:P54 ?team . FILTER NOT EXISTS { ?st pq:P582 ?e }
     OPTIONAL { ?st pq:P580 ?start } FILTER(!BOUND(?start) || ?start <= NOW())
     FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank }
-    ?p wdt:P106 wd:Q937857 ; wikibase:sitelinks ?links . FILTER(?links > 15)
+    ?p wdt:P106 wd:Q937857 ; wikibase:sitelinks ?links . FILTER(?links > ${position ? 8 : 15})
+    ${positionFilter(position)}
     OPTIONAL { ?team rdfs:label ?teamL FILTER(lang(?teamL)="ar") }
     ${LABELS} } ORDER BY DESC(?links) LIMIT 40`, 28000);
   return shuffleTop(toHits(rows), 9);
 }
 
-async function nationPlayers(nationQid: string): Promise<EngineHit[]> {
+async function nationPlayers(nationQid: string, position?: PositionDef | null): Promise<EngineHit[]> {
   const rows = await sparql(`SELECT ?p ?en ?ar ?links WHERE {
     ?p wdt:P1532 wd:${nationQid} ; wdt:P106 wd:Q937857 ; wdt:P569 ?dob
     FILTER(YEAR(?dob) >= ${new Date().getUTCFullYear() - 37})
-    ?p wikibase:sitelinks ?links . FILTER(?links > 12)
+    ?p wikibase:sitelinks ?links . FILTER(?links > ${position ? 6 : 12})
+    ${positionFilter(position)}
     ${LABELS} } ORDER BY DESC(?links) LIMIT 30`);
   return shuffleTop(toHits(rows), 9);
 }
@@ -82,22 +90,42 @@ async function nationPlayers(nationQid: string): Promise<EngineHit[]> {
 /** Keep the most notable first, vary the rest so repeated searches feel alive. */
 function shuffleTop(hits: EngineHit[], n: number): EngineHit[] {
   const head = hits.slice(0, 3);
-  const tail = hits.slice(3).sort(() => Math.random() - 0.5);
-  return [...head, ...tail].slice(0, n);
+  return [...head, ...shuffled(hits.slice(3))].slice(0, n);
 }
 
-interface Entity { qid: string; kind: "player" | "club" | "national"; en: string; ar: string | null; clubQid: string | null; clubAr: string | null }
+interface Entity {
+  qid: string;
+  kind: "player" | "club" | "national";
+  en: string;
+  ar: string | null;
+  clubQid: string | null;
+  clubAr: string | null;
+  links: number;
+}
 
-/** Resolve a free-text name to a footballer, club or national team (Arabic + English search). */
-async function resolveEntity(text: string): Promise<Entity | null> {
-  const lang = /[\u0600-\u06FF]/.test(text) ? "ar" : "en";
+const isArabic = (text: string) => /[؀-ۿ]/.test(text);
+
+/** Wikipedia's own "did you mean" for a misspelt name (e.g. "Mbape" → "Mbappé"). */
+async function spellingSuggestion(text: string): Promise<string | null> {
+  const lang = isArabic(text) ? "ar" : "en";
+  const data = await getJson(
+    `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srinfo=suggestion&srlimit=1&format=json&srsearch=${encodeURIComponent(text)}`,
+    6000,
+  );
+  const suggestion = data?.query?.searchinfo?.suggestion;
+  return typeof suggestion === "string" && suggestion.trim() && suggestion.trim() !== text.trim() ? suggestion.trim() : null;
+}
+
+/** Footballers, clubs and national teams matching a free-text name, in search-relevance order. */
+async function lookupEntities(text: string): Promise<Entity[]> {
+  const lang = isArabic(text) ? "ar" : "en";
   const search = await getJson(
     `https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&type=item&limit=8&language=${lang}&uselang=${lang}&search=${encodeURIComponent(text)}`,
     9000,
   );
   const ids: string[] = (search.search ?? []).map((s: { id: string }) => s.id).filter((id: string) => /^Q\d+$/.test(id));
-  if (!ids.length) return null;
-  const rows = await sparql(`SELECT ?p ?en ?ar ?kind ?club ?clubAr ?since WHERE {
+  if (!ids.length) return [];
+  const rows = await sparql(`SELECT ?p ?en ?ar ?kind ?club ?clubAr ?since ?links WHERE {
     VALUES ?p { ${ids.map((i) => `wd:${i}`).join(" ")} }
     { ?p wdt:P106 wd:Q937857 . BIND("player" AS ?kind)
       OPTIONAL { ?p p:P54 ?st . ?st ps:P54 ?club . FILTER NOT EXISTS { ?st pq:P582 ?e }
@@ -106,28 +134,42 @@ async function resolveEntity(text: string): Promise<Entity | null> {
         OPTIONAL { ?club rdfs:label ?clubAr FILTER(lang(?clubAr)="ar") } } }
     UNION { ?p wdt:P31/wdt:P279* wd:Q6979593 . BIND("national" AS ?kind) }
     UNION { ?p wdt:P31/wdt:P279* wd:Q476028 . BIND("club" AS ?kind) }
+    OPTIONAL { ?p wikibase:sitelinks ?links }
     ${LABELS} }`);
-  if (!rows.length) return null;
-  const order = (r: Record<string, string>) => ids.indexOf(r["p"]?.split("/").pop() ?? "");
-  rows.sort((a, b) => order(a) - order(b));
-  const best = rows[0];
-  const qid = best?.["p"]?.split("/").pop();
-  if (!best || !qid) return null;
-  const mine = rows.filter((r) => r["p"] === best["p"] && r["club"]);
-  const clubRow = mine.sort((a,b) => (b["since"] ?? "").localeCompare(a["since"] ?? ""))[0];
-  return {
-    qid,
-    kind: best["kind"] as Entity["kind"],
-    en: best["en"] ?? text,
-    ar: best["ar"] ?? null,
-    clubQid: clubRow?.["club"]?.split("/").pop() ?? null,
-    clubAr: clubRow?.["clubAr"] ?? null,
-  };
+  const qidOf = (r: Record<string, string>) => r["p"]?.split("/").pop() ?? "";
+  const entities: Entity[] = [];
+  for (const id of ids) {
+    const mine = rows.filter((r) => qidOf(r) === id);
+    const first = mine[0];
+    if (!first) continue;
+    // A player with several open stints: the most recently started one is the current club.
+    const clubRow = mine.filter((r) => r["club"]).sort((a, b) => (b["since"] ?? "").localeCompare(a["since"] ?? ""))[0];
+    entities.push({
+      qid: id,
+      kind: first["kind"] as Entity["kind"],
+      en: first["en"] ?? text,
+      ar: first["ar"] ?? null,
+      clubQid: clubRow?.["club"]?.split("/").pop() ?? null,
+      clubAr: clubRow?.["clubAr"] ?? null,
+      links: Number(first["links"] ?? 0) || 0,
+    });
+  }
+  return entities;
+}
+
+/** Resolve a name; if nothing matches, retry once with the spelling Wikipedia suggests. */
+async function resolveEntities(text: string): Promise<{ entities: Entity[]; corrected: string | null }> {
+  const direct = await lookupEntities(text);
+  if (direct.length) return { entities: direct, corrected: null };
+  const suggestion = await spellingSuggestion(text).catch(() => null);
+  if (!suggestion) return { entities: [], corrected: null };
+  const entities = await lookupEntities(suggestion).catch(() => []);
+  return { entities, corrected: entities.length ? suggestion : null };
 }
 
 /** Classify and answer a query from open data. Returns null when nothing matched. */
 export async function engineSearch(query: string): Promise<EngineResult | null> {
-  const key = query.trim().toLowerCase();
+  const key = normAr(query);
   // A slow or busy open-data service must not empty the results: reuse the last good answer.
   const lastGood = () => cacheGet<EngineResult>(`engine-last:${key}`);
   const result = await answer(query).catch(() => null);
@@ -138,42 +180,89 @@ export async function engineSearch(query: string): Promise<EngineResult | null> 
   return lastGood() ?? result;
 }
 
+/** Players of a position taken from the built-in pack: instant and independent of open data. */
+function packPlayers(position: PositionDef): EngineHit[] {
+  return shuffled(
+    ROSTER.filter((p) => {
+      const pos = normAr(packFor(p.latinName)?.position ?? "");
+      return position.packWords.some((word) => pos.includes(word));
+    }),
+  )
+    .slice(0, 8)
+    .map((p) => ({ ...p, club: null }));
+}
+
+/** Run a position-filtered search; if it finds nothing, say so and show the unfiltered answer instead. */
+async function withPosition(
+  position: PositionDef | null,
+  scope: string,
+  run: (position: PositionDef | null) => Promise<EngineHit[]>,
+  fallbackText: string,
+): Promise<EngineResult | null> {
+  if (position) {
+    const filtered = await run(position).catch(() => []);
+    if (filtered.length) return { hits: filtered, interpretation: `عرضنا ${position.label} من ${scope}.` };
+  }
+  const hits = await run(null);
+  if (!hits.length) return null;
+  return { hits, interpretation: position ? `لم نجد ${position.label} مؤكدين في ${scope}، فعرضنا ${fallbackText}.` : `عرضنا ${fallbackText}.` };
+}
+
 async function answer(query: string): Promise<EngineResult | null> {
   const intent = classifyQuery(query);
-  return cached<EngineResult | null>(`engine:${query.trim().toLowerCase()}`, 6 * 60 * 60 * 1000, async () => {
+  return cached<EngineResult | null>(`engine:${normAr(query)}`, 6 * 60 * 60 * 1000, async () => {
+    if (intent.kind === "position") {
+      const hits = packPlayers(intent.position);
+      return hits.length ? { hits, interpretation: `عرضنا نجومًا من ${intent.position.label}.` } : null;
+    }
     if (intent.kind === "league") {
-      const hits = await leaguePlayers(intent.league.qid);
-      return hits.length ? { hits, interpretation: `عرضنا نجومًا من ${intent.league.label}.` } : null;
+      const { league, position } = intent;
+      return withPosition(position, league.label, (pos) => leaguePlayers(league.qid, pos), `نجومًا من ${league.label}`);
     }
     if (intent.kind === "nation") {
-      const hits = await nationPlayers(intent.nation.qid);
-      return hits.length ? { hits, interpretation: `عرضنا لاعبين من ${intent.nation.label}.` } : null;
+      const { nation, position } = intent;
+      return withPosition(position, nation.label, (pos) => nationPlayers(nation.qid, pos), `لاعبين من ${nation.label}`);
     }
-    const entity = await resolveEntity(intent.text);
+    const { entities, corrected } = await resolveEntities(intent.text);
+    const entity = entities[0];
     if (!entity) return null;
+    const fixed = corrected ? ` (صحّحنا الكتابة إلى «${corrected}»)` : "";
     if (entity.kind === "club") {
-      const hits = await squadOf(entity.qid);
       const name = entity.ar ?? entity.en;
-      return hits.length ? { hits, interpretation: `عرضنا لاعبي ${name} الحاليين.` } : null;
+      const result = await withPosition(intent.position, name, (pos) => squadOf(entity.qid, 9, pos), `لاعبي ${name} الحاليين`);
+      return result && fixed ? { ...result, interpretation: result.interpretation + fixed } : result;
     }
     if (entity.kind === "national") {
       const nat = await sparql(`SELECT ?c WHERE { wd:${entity.qid} wdt:P1532|wdt:P17 ?c } LIMIT 1`).catch(() => []);
       const country = nat[0]?.["c"]?.split("/").pop();
-      const hits = country ? await nationPlayers(country) : [];
-      return hits.length ? { hits, interpretation: `عرضنا لاعبين من ${entity.ar ?? entity.en}.` } : null;
+      const name = entity.ar ?? entity.en;
+      if (!country) return null;
+      const result = await withPosition(intent.position, name, (pos) => nationPlayers(country, pos), `لاعبين من ${name}`);
+      return result && fixed ? { ...result, interpretation: result.interpretation + fixed } : result;
     }
-    const player: EngineHit = { latinName: entity.en, displayName: entity.ar ?? entity.en, club: entity.clubAr };
+    const toHit = (e: Entity): EngineHit => ({ latinName: e.en, displayName: e.ar ?? e.en, club: e.clubAr });
+    const player = toHit(entity);
+    // Common names ("رونالدو", "صلاح") match several footballers: show the notable ones too.
+    const namesakes = entities
+      .slice(1)
+      .filter((e) => e.kind === "player" && e.links >= 10)
+      .sort((a, b) => b.links - a.links)
+      .slice(0, 2)
+      .map(toHit);
     const mates = entity.clubQid ? await squadOf(entity.clubQid, 8).catch(() => []) : [];
-    const others = mates.filter((m) => m.latinName !== player.latinName);
-    if (others.length) {
-      return {
-        hits: [player, ...others].slice(0, 8),
-        interpretation: `عرضنا ${player.displayName} ومعه لاعبون من ${entity.clubAr ?? "ناديه"}.`,
-      };
+    const known = new Set([player, ...namesakes].map((h) => h.latinName.toLowerCase()));
+    const others = mates.filter((m) => !known.has(m.latinName.toLowerCase()));
+    const hits = [player, ...namesakes, ...others].slice(0, 8);
+    if (hits.length > 1) {
+      const interpretation = namesakes.length
+        ? `عرضنا اللاعبين المطابقين لاسم «${intent.text}»${others.length ? " ومعهم زملاء من النادي نفسه" : ""}.`
+        : `عرضنا ${player.displayName} ومعه لاعبون من ${entity.clubAr ?? "ناديه"}.`;
+      return { hits, interpretation: interpretation + fixed };
     }
     // No squad data: keep the field alive with other well-known names (no clubs invented).
-    const stars = ROSTER.filter((p) => p.latinName.toLowerCase() !== player.latinName.toLowerCase())
-      .sort(() => Math.random() - 0.5).slice(0, 5).map((p) => ({ ...p, club: null }));
-    return { hits: [player, ...stars], interpretation: `عرضنا ${player.displayName} ومعه نجوم آخرون للاكتشاف.` };
+    const stars = shuffled(ROSTER.filter((p) => p.latinName.toLowerCase() !== player.latinName.toLowerCase()))
+      .slice(0, 5)
+      .map((p) => ({ ...p, club: null }));
+    return { hits: [player, ...stars], interpretation: `عرضنا ${player.displayName} ومعه نجوم آخرون للاكتشاف.${fixed}` };
   });
 }
