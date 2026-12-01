@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Users } from "lucide-react";
 import type { PlayerSeed } from "@/lib/football/types";
 import { initialsOf, seededRandom } from "@/lib/football/format";
+import { playSound } from "@/lib/football/sound";
 import { cn } from "@/lib/utils";
 
 export interface BubbleLayout {
@@ -72,6 +73,7 @@ export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: 
           onPointerDown={() => {
             setPressed(true);
             setSheen((value) => value + 1);
+            playSound("tap");
           }}
           onPointerUp={() => setPressed(false)}
           onPointerLeave={() => setPressed(false)}

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { LoadingOrb } from "./LoadingOrb";
 import { isVerifyDebug, useCurrentClubVerification } from "@/hooks/useCurrentClubVerification";
 import { formatDate, initialsOf, relativeTime } from "@/lib/football/format";
+import { playSound } from "@/lib/football/sound";
 import { UNAVAILABLE, type PlayerProfile, type PlayerSeed } from "@/lib/football/types";
 
 interface Props {
@@ -56,9 +57,19 @@ export function PlayerProfileOverlay({
   onRefresh,
   onClose,
 }: Props) {
+  const close = useCallback(() => {
+    playSound("close");
+    onClose();
+  }, [onClose]);
+
+  // A short "open" sound each time a player profile appears.
+  useEffect(() => {
+    playSound("open");
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
     document.body.style.overflow = "hidden";
@@ -66,7 +77,7 @@ export function PlayerProfileOverlay({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = "";
     };
-  }, [onClose]);
+  }, [close]);
 
   const image = profile?.image ?? seed.image;
   const name = profile?.displayName ?? seed.displayName;
@@ -133,7 +144,7 @@ export function PlayerProfileOverlay({
         <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-silver/10 bg-background/45 px-4 py-3 backdrop-blur-md">
           <button
             type="button"
-            onClick={onClose}
+            onClick={close}
             aria-label="إغلاق ملف اللاعب"
             className="glass-panel flex h-9 w-9 items-center justify-center rounded-full text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
@@ -165,6 +176,7 @@ export function PlayerProfileOverlay({
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
+                playSound("refresh");
                 onRefresh();
                 if (!profile) return;
                 const id = toast.loading("نتحقق الآن من نادي اللاعب في الصحف والمواقع والتشكيلات الرسمية...");
