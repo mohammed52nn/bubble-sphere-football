@@ -51,6 +51,8 @@ export interface Query {
 }
 
 const UA = "FootballBubbles/1.0 (club verification; contact via app)";
+/** How long an "unavailable" outcome is remembered before the next attempt. */
+const UNAVAILABLE_TTL = 5 * 60 * 1000;
 type Obj = Record<string, unknown>;
 const o = (v: unknown): Obj => (v && typeof v === "object" ? (v as Obj) : {});
 const s = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v : null);
@@ -71,17 +73,44 @@ export function normalizeClub(name: string | null): string {
   if (!name) return "";
   return name
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+    // Latin accents + Arabic diacritics/tatweel
+    .replace(/[̀-ًͯ-ٰٟـ]/g, "")
     .toLowerCase()
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ة/g, "ه")
+    .replace(/ى/g, "ي")
     .replace(/[.'’-]/g, " ")
+    // "SC" is normally noise (SC Braga), but "Barcelona SC" is the Ecuadorian club, not FC Barcelona.
+    .replace(/\bbarcelona sc\b/g, "barcelona guayaquil")
     .replace(/\b(fc|cf|sc|ac|afc|ssc|club|de|futbol|football|calcio|the|sk|fk|as)\b/g, " ")
+    .replace(/(^|\s)(نادي|نادى|فريق)(?=\s|$)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
+
+/**
+ * Words that turn a club name into a *different* team (reserve, youth or women's sides, or a
+ * namesake club elsewhere). "Real Madrid" must not match "Real Madrid Castilla", nor "Inter"
+ * match "Inter Miami". Extend this list whenever a false match is found.
+ */
+const DIFFERENT_TEAM_MARKERS = new Set([
+  "b", "ii", "iii", "castilla", "reserves", "reserve", "youth", "academy",
+  "women", "womens", "femenino", "feminino", "fem", "u16", "u17", "u18", "u19", "u20", "u21", "u23",
+  "miami", "montevideo", "guayaquil",
+  "احتياطي", "الشباب", "الناشئين", "سيدات", "ميامي",
+]);
+
+/** Same club if the names are equal, or one is the other plus harmless extra words (e.g. "Inter" / "Inter Milan"). */
 export const sameClub = (a: string | null, b: string | null) => {
   const x = normalizeClub(a);
   const y = normalizeClub(b);
-  return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
+  if (!x || !y) return false;
+  if (x === y) return true;
+  const xs = x.split(" ");
+  const ys = y.split(" ");
+  const [short, long] = xs.length <= ys.length ? [xs, ys] : [ys, xs];
+  if (short.length === long.length || !short.every((token) => long.includes(token))) return false;
+  return !long.some((token) => !short.includes(token) && DIFFERENT_TEAM_MARKERS.has(token));
 };
 const normName = (n: string) => normalizeClub(n).replace(/[^a-z ]/g, "").trim();
 
@@ -314,6 +343,8 @@ export async function verifyCurrentClub(
   const wasCached = !q.refresh && cacheGet<ClubVerification>(key) !== null;
   try {
     const result = await cached(key, ttl, () => runVerification(q, providers, season), q.refresh);
+    // A failed check (sources busy or offline) must not stick for hours: retry soon.
+    if (result.status === "unavailable") cacheSet(key, result, UNAVAILABLE_TTL);
     if (result.status === "unavailable") {
       const last = cacheGet<ClubVerification>(lastKey);
       if (last && last.status !== "unavailable") return withCache({ ...last, state: "STALE" }, "stale");
@@ -392,7 +423,9 @@ async function runVerification(
   const newsStrong = !!news && (news.lineup || news.official) && news.outlets >= 2;
   if (news) debug.reason = `news: ${news.outlets} outlets — ${news.headlines.join(" | ").slice(0, 300)}`;
 
-  const agreesWithPrimary = sameClub(top.club, q.club);
+  // The stored club is often an Arabic label while sources answer in English: compare in both languages.
+  const clubName = await arabicClubName(top.club);
+  const agreesWithPrimary = sameClub(top.club, q.club) || sameClub(clubName, q.club);
   let score = best.id * 0.6 + best.p.reliability * 25;
   if (top.members.length > 1) score += 10; // independent agreement
   if (agreesWithPrimary) score += 10;
@@ -418,7 +451,7 @@ async function runVerification(
   return {
     status,
     state,
-    name: await arabicClubName(top.club),
+    name: clubName,
     teamId: best.obs.teamId,
     logo: top.members.find((m) => m.obs.logo)?.obs.logo ?? null,
     source: top.members.map((m) => m.p.label).join(" + "),
