@@ -1,4 +1,5 @@
 import { engineSearch } from "./search-engine.server";
+import { rosterMatches, shuffled } from "./query-classify";
 import { ROSTER } from "./roster";
 import { packFor } from "./player-pack";
 import { wikidataFacts } from "./wikidata-facts.server";
@@ -62,11 +63,12 @@ async function enrich(raw: NonNullable<DiscoveryRaw["players"]>[number]): Promis
 
 /** AI unavailable (e.g. no credits): real players from the fixed roster, no invented clubs. */
 async function rosterFallback(query: string | null, exclude: string[]): Promise<DiscoveryResult> {
-  const q = query?.trim().toLowerCase() ?? "";
+  const q = query?.trim() ?? "";
   const skip = new Set(exclude);
   let pool = ROSTER.filter((p) => !skip.has(slug(p.latinName)));
-  if (q) pool = pool.filter((p) => p.latinName.toLowerCase().includes(q) || p.displayName.includes(q));
-  pool = [...pool].sort(() => Math.random() - 0.5).slice(0, 8);
+  // Forgiving match: accents, hamza and word order do not matter ("mbappe", "ارلينغ هالاند").
+  if (q) pool = rosterMatches(pool, q);
+  pool = shuffled(pool).slice(0, 8);
   const seeds = await Promise.all(
     pool.map((p) =>
       enrich({ latinName: p.latinName, displayName: p.displayName, fame: "known" } as never),
