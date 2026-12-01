@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { RefreshCw, Search, Sparkles, X } from "lucide-react";
+import { RefreshCw, Search, Sparkles, Volume2, VolumeX, X } from "lucide-react";
+import { useSoundEnabled } from "@/hooks/useSoundEnabled";
+import { playSound } from "@/lib/football/sound";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -22,6 +24,7 @@ export function ResearchBox({
   onFocusChange,
 }: Props) {
   const [draft, setDraft] = useState(value);
+  const sound = useSoundEnabled();
 
   return (
     <div className="animate-rise-in px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -30,14 +33,32 @@ export function ResearchBox({
           <h1 className="font-display text-silver-gradient text-lg leading-none font-bold tracking-tight">
             فقاعات كرة القدم
           </h1>
-          <button
-            type="button"
-            onClick={onShuffle}
-            aria-label="اكتشاف مجموعة جديدة"
-            className="glass-panel flex h-9 w-9 items-center justify-center rounded-full text-silver/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-          >
-            <RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} aria-hidden />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => sound.setOn(!sound.on)}
+              aria-label={sound.on ? "كتم الأصوات" : "تشغيل الأصوات"}
+              aria-pressed={sound.on}
+              className="glass-panel flex h-9 w-9 items-center justify-center rounded-full text-silver/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              {sound.on ? (
+                <Volume2 className="h-4 w-4" aria-hidden />
+              ) : (
+                <VolumeX className="h-4 w-4" aria-hidden />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playSound("refresh");
+                onShuffle();
+              }}
+              aria-label="اكتشاف مجموعة جديدة"
+              className="glass-panel flex h-9 w-9 items-center justify-center rounded-full text-silver/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <RefreshCw className={cn("h-4 w-4", busy && "animate-spin")} aria-hidden />
+            </button>
+          </div>
         </div>
 
         <form
