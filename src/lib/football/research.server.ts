@@ -123,11 +123,12 @@ export async function profileFor(args: {
     const ai: Record<string, unknown> = {
       fullName: pack?.fullName ?? previous?.fullName,
       birthDate: facts?.birthDate ?? pack?.birthDate ?? previous?.birthDate,
-      nationality: facts?.nationality ?? pack?.nationality ?? previous?.nationality,
-      position: facts?.position ?? pack?.position ?? previous?.position,
-      height: facts?.height ?? pack?.height ?? previous?.height,
-      club: facts?.club ?? previous?.club,
-      preferredFoot: facts?.foot ?? pack?.foot ?? previous?.preferredFoot,
+      nationality: pack?.nationality ?? facts?.nationality ?? previous?.nationality,
+      position: pack?.position ?? facts?.position ?? previous?.position,
+      height: pack?.height ?? facts?.height ?? previous?.height,
+      // Live club first; if open data is busy, the pack's still-open career stint (e.g. "2021–") keeps the field filled.
+      club: facts?.club ?? previous?.club ?? [...(pack?.career ?? [])].reverse().find((step) => /–\s*$/.test(step.period))?.club,
+      preferredFoot: pack?.foot ?? facts?.foot ?? previous?.preferredFoot,
       shirtNumber: facts?.shirtNumber ?? previous?.shirtNumber,
       bio: pack?.bio ?? portrait?.bio ?? previous?.bio,
       career: facts?.career.length ? facts.career : pack?.career ?? previous?.career,

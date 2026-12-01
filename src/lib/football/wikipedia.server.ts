@@ -1,4 +1,5 @@
 import { cached } from "./cache.server";
+import { wikiFetch } from "./wiki-fetch.server";
 
 interface Summary {
   title?: string;
@@ -9,13 +10,12 @@ interface Summary {
   type?: string;
 }
 
-const UA = "FootballBubbles/1.0 (educational app)";
 
 async function summary(lang: "ar" | "en", title: string): Promise<Summary | null> {
   try {
-    const res = await fetch(
+    const res = await wikiFetch(
       `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(title.replace(/ /g, "_"))}?redirect=true`,
-      { headers: { "User-Agent": UA, Accept: "application/json" }, signal: AbortSignal.timeout(6000) },
+      { timeout: 6000 },
     );
     if (!res.ok) return null;
     const data = (await res.json()) as Summary;
@@ -28,9 +28,9 @@ async function summary(lang: "ar" | "en", title: string): Promise<Summary | null
 
 async function searchTitle(lang: "ar" | "en", query: string): Promise<string | null> {
   try {
-    const res = await fetch(
+    const res = await wikiFetch(
       `https://${lang}.wikipedia.org/w/api.php?action=query&list=search&srlimit=1&format=json&origin=*&srsearch=${encodeURIComponent(query)}`,
-      { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(6000) },
+      { timeout: 6000 },
     );
     if (!res.ok) return null;
     const data = (await res.json()) as { query?: { search?: { title?: string }[] } };

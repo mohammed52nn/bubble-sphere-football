@@ -1,9 +1,9 @@
 /** Self-sufficient search engine: Wikidata + fixed keyword tables. No AI credits needed. */
-import { cached } from "./cache.server";
+import { cacheGet, cacheSet, cached } from "./cache.server";
 import { classifyQuery } from "./query-classify";
 import { ROSTER } from "./roster";
+import { wikiFetch } from "./wiki-fetch.server";
 
-const UA = "FootballBubbles/1.0 (https://bubble-sphere-football.lovable.app)";
 
 export interface EngineHit {
   latinName: string;
@@ -17,16 +17,13 @@ export interface EngineResult {
 }
 
 async function getJson(url: string, timeout = 15000): Promise<any> {
-  const res = await fetch(url, {
-    headers: { "User-Agent": UA, Accept: "application/sparql-results+json, application/json" },
-    signal: AbortSignal.timeout(timeout),
-  });
+  const res = await wikiFetch(url, { timeout, accept: "application/sparql-results+json, application/json" });
   if (!res.ok) throw new Error(`wikidata_${res.status}`);
   return res.json();
 }
 
-async function sparql(query: string): Promise<Record<string, string>[]> {
-  const data = await getJson(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(query)}`);
+async function sparql(query: string, timeout = 15000): Promise<Record<string, string>[]> {
+  const data = await getJson(`https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent(query)}`, timeout);
   return ((data.results?.bindings ?? []) as Record<string, { value: string }>[]).map((row) =>
     Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v.value])),
   );
@@ -69,7 +66,7 @@ async function leaguePlayers(leagueQid: string): Promise<EngineHit[]> {
     FILTER NOT EXISTS { ?st wikibase:rank wikibase:DeprecatedRank }
     ?p wdt:P106 wd:Q937857 ; wikibase:sitelinks ?links . FILTER(?links > 15)
     OPTIONAL { ?team rdfs:label ?teamL FILTER(lang(?teamL)="ar") }
-    ${LABELS} } ORDER BY DESC(?links) LIMIT 40`);
+    ${LABELS} } ORDER BY DESC(?links) LIMIT 40`, 28000);
   return shuffleTop(toHits(rows), 9);
 }
 
@@ -130,6 +127,18 @@ async function resolveEntity(text: string): Promise<Entity | null> {
 
 /** Classify and answer a query from open data. Returns null when nothing matched. */
 export async function engineSearch(query: string): Promise<EngineResult | null> {
+  const key = query.trim().toLowerCase();
+  // A slow or busy open-data service must not empty the results: reuse the last good answer.
+  const lastGood = () => cacheGet<EngineResult>(`engine-last:${key}`);
+  const result = await answer(query).catch(() => null);
+  if (result?.hits.length) {
+    cacheSet(`engine-last:${key}`, result, 7 * 86400000);
+    return result;
+  }
+  return lastGood() ?? result;
+}
+
+async function answer(query: string): Promise<EngineResult | null> {
   const intent = classifyQuery(query);
   return cached<EngineResult | null>(`engine:${query.trim().toLowerCase()}`, 6 * 60 * 60 * 1000, async () => {
     if (intent.kind === "league") {
@@ -155,12 +164,16 @@ export async function engineSearch(query: string): Promise<EngineResult | null> 
     }
     const player: EngineHit = { latinName: entity.en, displayName: entity.ar ?? entity.en, club: entity.clubAr };
     const mates = entity.clubQid ? await squadOf(entity.clubQid, 8).catch(() => []) : [];
-    const hits = [player, ...mates.filter((m) => m.latinName !== player.latinName)].slice(0, 8);
-    return {
-      hits,
-      interpretation: entity.clubAr
-        ? `عرضنا ${player.displayName} ومعه لاعبون من ${entity.clubAr}.`
-        : `عرضنا ${player.displayName}.`,
-    };
+    const others = mates.filter((m) => m.latinName !== player.latinName);
+    if (others.length) {
+      return {
+        hits: [player, ...others].slice(0, 8),
+        interpretation: `عرضنا ${player.displayName} ومعه لاعبون من ${entity.clubAr ?? "ناديه"}.`,
+      };
+    }
+    // No squad data: keep the field alive with other well-known names (no clubs invented).
+    const stars = ROSTER.filter((p) => p.latinName.toLowerCase() !== player.latinName.toLowerCase())
+      .sort(() => Math.random() - 0.5).slice(0, 5).map((p) => ({ ...p, club: null }));
+    return { hits: [player, ...stars], interpretation: `عرضنا ${player.displayName} ومعه نجوم آخرون للاكتشاف.` };
   });
 }

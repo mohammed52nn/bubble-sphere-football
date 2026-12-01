@@ -1,5 +1,6 @@
 /** Licensed CC0 facts. Current club/number are selected from dated, non-deprecated senior-club statements. */
 import { cached } from './cache.server';
+import { wikiFetch } from './wiki-fetch.server';
 import type { CareerStep } from './types';
 export interface WikidataFacts {
   qid: string; birthDate: string | null; nationality: string | null; position: string | null;
@@ -13,7 +14,7 @@ const value = (snak?: Snak) => snak?.datavalue?.value;
 const id = (v: unknown): string | null => v && typeof v === 'object' && 'id' in v && typeof v.id === 'string' ? v.id : null;
 const time = (v: unknown): string | null => v && typeof v === 'object' && 'time' in v && typeof v.time === 'string' ? v.time.replace(/^\+/, '').slice(0, 10) : null;
 async function json(url: string): Promise<any> {
-  const res = await fetch(url, { headers: { 'User-Agent': 'FootballBubbles/1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(9000) });
+  const res = await wikiFetch(url);
   if (!res.ok) throw new Error(`wikidata_${res.status}`);
   return res.json();
 }
