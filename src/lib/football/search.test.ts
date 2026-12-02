@@ -1,7 +1,7 @@
 /// <reference types="bun" />
 import { afterEach, expect, mock, test } from "bun:test";
 import { cacheDrop } from "./cache.server";
-import { classifyQuery, foldName, rosterMatches, shuffled } from "./query-classify";
+import { classifyQuery, cleanLabel, foldName, pickPrimary, rosterMatches, shuffled, spellingVariants } from "./query-classify";
 import { ROSTER } from "./roster";
 
 // ---- understanding queries (pure) -------------------------------------------------------------
@@ -158,4 +158,29 @@ test("when open data fails, the last good answer is still shown", async () => {
   };
   const second = await engineSearch("مهاجمين الدوري الالماني");
   expect(second?.hits[0]?.latinName).toBe("Erling Haaland");
+});
+
+// ---- same name, different people ------------------------------------------------------------
+
+test("disambiguation brackets are dropped from labels", () => {
+  expect(cleanLabel("بيليه (لاعب كرة قدم)")).toBe("بيليه");
+  expect(cleanLabel("Pelé (footballer, born 1991)")).toBe("Pelé");
+  expect(cleanLabel("Lionel Messi")).toBe("Lionel Messi");
+});
+
+test("the most notable namesake wins, clubs keep search order", () => {
+  const legend = { kind: "player", links: 150, id: "legend" };
+  const young = { kind: "player", links: 12, id: "young" };
+  expect(pickPrimary([young, legend])?.id).toBe("legend");
+  const club = { kind: "club", links: 5, id: "club" };
+  expect(pickPrimary([club, legend])?.id).toBe("club");
+  expect(pickPrimary([])).toBeUndefined();
+});
+
+test("spelling variants cover the usual slips", () => {
+  expect(spellingVariants("فاطمه")).toContain("فاطمة");
+  expect(spellingVariants("أحمد")).toContain("احمد");
+  expect(spellingVariants("Mbappé")).toContain("Mbappe");
+  expect(spellingVariants("Ronaldoo")).toContain("Ronaldo");
+  expect(spellingVariants("Messi")).not.toContain("Messi");
 });

@@ -2,7 +2,7 @@ import { engineSearch } from "./search-engine.server";
 import { rosterMatches, shuffled } from "./query-classify";
 import { ROSTER } from "./roster";
 import { packFor } from "./player-pack";
-import { wikidataFacts } from "./wikidata-facts.server";
+import { sitelinkTitles, wikidataFacts } from "./wikidata-facts.server";
 import { cacheGet, cacheSet, cached } from "./cache.server";
 import { fetchArticles } from "./news.server";
 import { resolvePortrait } from "./wikipedia.server";
@@ -19,6 +19,11 @@ function slug(value: string) {
     .replace(/^-|-$/g, "");
 }
 
+/** Seed id: the name, plus the Wikidata item when known so two players named alike never collide. */
+export function seedId(latinName: string, qid?: string | null) {
+  return qid ? `${slug(latinName)}-${qid.toLowerCase()}` : slug(latinName);
+}
+
 function clean(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -29,6 +34,9 @@ function clean(value: unknown): string | null {
 interface DiscoveryRaw {
   interpretation?: string;
   players?: {
+    qid?: string;
+    wikiAr?: string;
+    wikiEn?: string;
     displayName?: string;
     latinName?: string;
     club?: string | null;
@@ -43,10 +51,17 @@ async function enrich(raw: NonNullable<DiscoveryRaw["players"]>[number]): Promis
   const latinName = clean(raw.latinName);
   const displayName = clean(raw.displayName) ?? latinName;
   if (!latinName || !displayName) return null;
-  const portrait = await resolvePortrait(latinName, displayName).catch(() => null);
+  // A known person (qid) gets ONLY their own pages; guessing by name could pick a namesake's photo.
+  const portrait =
+    raw.qid && !raw.wikiAr && !raw.wikiEn
+      ? null
+      : await resolvePortrait(latinName, displayName, { ar: raw.wikiAr, en: raw.wikiEn }).catch(() => null);
   const pack = packFor(latinName);
   return {
-    id: slug(latinName),
+    id: seedId(latinName, raw.qid),
+    qid: raw.qid ?? null,
+    wikiAr: raw.wikiAr ?? null,
+    wikiEn: raw.wikiEn ?? null,
     displayName,
     latinName,
     club: clean(raw.club),
@@ -86,7 +101,13 @@ export async function discover(query: string | null, exclude: string[]): Promise
   const result = await engineSearch(query).catch(() => null);
   if (result?.hits.length) {
     const skip = new Set(exclude);
-    const seeds = await Promise.all(result.hits.filter(p => !skip.has(slug(p.latinName))).map(p => enrich(p)));
+    const fresh = result.hits.filter(p => !skip.has(seedId(p.latinName, p.qid)));
+    const missing = fresh.filter(p => p.qid && !p.wikiAr && !p.wikiEn).map(p => p.qid as string);
+    const titles = missing.length ? await sitelinkTitles(missing).catch(() => ({})) as Record<string, { ar: string | null; en: string | null }> : {};
+    const seeds = await Promise.all(fresh.map(p => {
+      const t = p.qid ? titles[p.qid] : undefined;
+      return enrich(t ? { ...p, ...(t.ar ? { wikiAr: t.ar } : {}), ...(t.en ? { wikiEn: t.en } : {}) } : p);
+    }));
     return { players: seeds.filter((p): p is PlayerSeed => p !== null), interpretation: result.interpretation, degraded: false };
   }
   const fallback = await rosterFallback(query, exclude);
@@ -109,18 +130,26 @@ function ageFrom(birthDate: string | null): number | null {
 export async function profileFor(args: {
   latinName: string;
   displayName: string;
+  qid?: string;
   refresh?: boolean;
 }): Promise<PlayerProfile> {
-  const key = `profile:${slug(args.latinName)}`;
+  const key = `profile:${seedId(args.latinName, args.qid)}`;
   // Keep the last good profile: a failed refresh must never wipe known details.
   const previous = cacheGet<PlayerProfile>(`${key}:last`) ?? cacheGet<PlayerProfile>(key);
 
   return cached<PlayerProfile>(key, 30 * 60 * 1000, async () => {
-    const pack = packFor(args.latinName);
-    const [portrait, facts, news] = await Promise.all([
-      resolvePortrait(args.latinName, args.displayName).catch(() => null),
-      wikidataFacts(args.latinName, args.refresh).catch(() => null),
-      buildNews(args.displayName, args.latinName, args.refresh === true),
+    // With a known person (qid) everything comes from that one Wikidata item and its own pages.
+    const newsPromise = buildNews(args.displayName, args.latinName, args.refresh === true);
+    const facts = await wikidataFacts(args.latinName, args.refresh, args.qid).catch(() => null);
+    // The built-in pack is matched by name: drop it when its birth date contradicts the person we resolved.
+    const byName = packFor(args.latinName);
+    const pack = byName && facts?.birthDate && byName.birthDate && byName.birthDate !== facts.birthDate ? null : byName;
+    const [portrait, news] = await Promise.all([
+      (args.qid && !facts
+        ? Promise.resolve(null)
+        : resolvePortrait(args.latinName, args.displayName, facts?.titles)
+      ).catch(() => null),
+      newsPromise,
     ]);
     const ai: Record<string, unknown> = {
       fullName: pack?.fullName ?? previous?.fullName,
@@ -145,7 +174,7 @@ export async function profileFor(args: {
     if (portrait?.pageUrl) sources.push({ label: "ويكيبيديا", url: portrait.pageUrl });
 
     const result: PlayerProfile = {
-      id: slug(args.latinName),
+      id: seedId(args.latinName, args.qid),
       fullName: clean(ai["fullName"]),
       displayName: clean(ai["displayName"]) ?? args.displayName,
       latinName: clean(ai["latinName"]) ?? args.latinName,

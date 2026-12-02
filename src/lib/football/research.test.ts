@@ -5,8 +5,9 @@ let factsFail = false;
 mock.module("./wikidata-facts.server", () => ({
   wikidataFacts: async () => {
     if (factsFail) throw new Error("wikidata_503");
-    return { qid: "Q1", birthDate: "1992-06-15", nationality: "مصر", position: "جناح", height: null, club: "ليفربول", foot: null, shirtNumber: null, career: [], achievements: [] };
+    return { qid: "Q1", birthDate: "1992-06-15", nationality: "مصر", position: "جناح", height: null, club: "ليفربول", foot: null, shirtNumber: null, career: [], achievements: [], titles: { ar: null, en: null } };
   },
+  sitelinkTitles: async () => ({}),
 }));
 mock.module("./wikipedia.server", () => ({
   resolvePortrait: async () => ({ image: null, imageSource: null, pageUrl: null, bio: null }),
@@ -34,4 +35,10 @@ test("when open data is busy, a pack player's club comes from his still-open car
   factsFail = true;
   const p = await profileFor({ latinName: "Achraf Hakimi", displayName: "أشرف حكيمي" });
   expect(p.club).toBe("باريس سان جيرمان");
+});
+
+test("two players with the same name keep separate profiles", async () => {
+  const a = await profileFor({ latinName: "Same Name", displayName: "نفس الاسم", qid: "Q111" });
+  const b = await profileFor({ latinName: "Same Name", displayName: "نفس الاسم", qid: "Q222" });
+  expect(a.id).not.toBe(b.id);
 });
