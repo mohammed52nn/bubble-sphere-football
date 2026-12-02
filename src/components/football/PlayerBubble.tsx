@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { Users } from "lucide-react";
 import type { PlayerSeed } from "@/lib/football/types";
 import { initialsOf, seededRandom } from "@/lib/football/format";
@@ -20,7 +20,7 @@ interface Props {
   onOpen: (seed: PlayerSeed) => void;
 }
 
-export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: Props) {
+function PlayerBubbleBase({ seed, layout, phase, selected = false, onOpen }: Props) {
   const [imageFailed, setImageFailed] = useState(false);
   const [pressed, setPressed] = useState(false);
   const [sheen, setSheen] = useState(0);
@@ -111,6 +111,7 @@ export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: 
               src={seed.image ?? ""}
               alt={`صورة اللاعب ${seed.displayName}`}
               loading="lazy"
+              decoding="async"
               onError={() => setImageFailed(true)}
               className="absolute inset-0 h-full w-full scale-105 object-cover object-top"
               style={{ direction: "ltr" }}
@@ -165,3 +166,17 @@ export function PlayerBubble({ seed, layout, phase, selected = false, onOpen }: 
     </div>
   );
 }
+
+/** Layout objects are rebuilt on every list change, so compare their values, not identity. */
+export const PlayerBubble = memo(
+  PlayerBubbleBase,
+  (a, b) =>
+    a.seed === b.seed &&
+    a.phase === b.phase &&
+    a.selected === b.selected &&
+    a.onOpen === b.onOpen &&
+    a.layout.left === b.layout.left &&
+    a.layout.top === b.layout.top &&
+    a.layout.size === b.layout.size &&
+    a.layout.depth === b.layout.depth,
+);

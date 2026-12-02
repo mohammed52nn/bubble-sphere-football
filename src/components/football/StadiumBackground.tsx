@@ -51,7 +51,8 @@ export function StadiumBackground() {
         alt=""
         width={1280}
         height={1920}
-        className="animate-drift-bg h-full w-full object-cover [filter:blur(2.5px)_saturate(0.82)_brightness(0.74)]"
+        decoding="async"
+        className="animate-drift-bg h-full w-full object-cover"
       />
       <div className="veil absolute inset-0" />
       <div className="light-beam absolute -inset-x-1/4 -top-[10%] h-[80%]" />
