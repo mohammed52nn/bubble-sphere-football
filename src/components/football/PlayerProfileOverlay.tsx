@@ -133,12 +133,19 @@ export function PlayerProfileOverlay({
 
 
 
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.add("fb-overlay-open");
+    return () => root.classList.remove("fb-overlay-open");
+  }, []);
+
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-label={`ملف اللاعب ${name}`}
-      className="animate-overlay-in fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background/70 backdrop-blur-2xl backdrop-saturate-150"
+      className="animate-overlay-in fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background/90"
+      data-fb-overlay
     >
       <div className="mx-auto min-h-full w-full max-w-xl pb-[max(2rem,env(safe-area-inset-bottom))]">
         <div className="glass-bar sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3">
