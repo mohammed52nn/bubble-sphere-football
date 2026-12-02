@@ -10,7 +10,7 @@ export interface EngineHit {
   latinName: string;
   displayName: string;
   club: string | null;
-  qid?: string;
+  qid?: string | undefined;
   wikiAr?: string;
   wikiEn?: string;
 }

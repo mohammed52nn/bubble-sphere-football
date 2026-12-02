@@ -691,3 +691,42 @@ html.fb-lite {
     background: oklch(0.24 0.04 253 / 94%);
   }
 }
+
+/* ---------- Dynamic club aura & living profile ---------- */
+@utility club-aura {
+  background:
+    radial-gradient(60% 45% at 85% 0%, color-mix(in oklab, var(--aura-a) 38%, transparent) 0%, transparent 70%),
+    radial-gradient(55% 40% at 10% 35%, color-mix(in oklab, var(--aura-b) 30%, transparent) 0%, transparent 72%),
+    radial-gradient(70% 40% at 60% 100%, color-mix(in oklab, var(--aura-a) 18%, transparent) 0%, transparent 75%);
+  animation: aura-breathe 14s ease-in-out infinite alternate;
+}
+@utility aura-rim {
+  border-color: color-mix(in oklab, var(--aura-a) 45%, var(--glass-border));
+  box-shadow: var(--shadow-glass), var(--glass-highlight),
+    0 0 24px -10px color-mix(in oklab, var(--aura-a) 70%, transparent);
+}
+@utility aura-badge {
+  background: linear-gradient(135deg, color-mix(in oklab, var(--aura-a) 30%, transparent), color-mix(in oklab, var(--aura-b) 22%, transparent));
+  border: 1px solid color-mix(in oklab, var(--aura-a) 55%, transparent);
+  box-shadow: 0 0 16px -4px color-mix(in oklab, var(--aura-a) 60%, transparent);
+}
+@utility field-pulse {
+  animation: field-pulse 0.5s ease-out;
+}
+@utility ticker-track {
+  animation: ticker 32s linear infinite;
+}
+@keyframes aura-breathe {
+  from { opacity: 0.75; transform: scale(1); }
+  to { opacity: 1; transform: scale(1.06); }
+}
+@keyframes field-pulse {
+  0% { scale: 1; box-shadow: 0 0 0 0 color-mix(in oklab, var(--aura-a, var(--primary)) 55%, transparent); }
+  40% { scale: 0.97; }
+  100% { scale: 1; box-shadow: 0 0 0 10px transparent; }
+}
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(50%); }
+}
+html.fb-paused .club-aura, .ticker-paused .ticker-track { animation-play-state: paused; }

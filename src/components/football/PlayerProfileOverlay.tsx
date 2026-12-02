@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Globe, RotateCw, Share2, ShieldCheck, Users, X } from "lucide-react";
+import { ExternalLink, Globe, Pause, Play, RotateCw, Share2, ShieldCheck, Users, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { LoadingOrb } from "./LoadingOrb";
+import { archetypeFor, clubAura } from "@/lib/football/club-aura";
 import { isVerifyDebug, useCurrentClubVerification } from "@/hooks/useCurrentClubVerification";
 import { formatDate, initialsOf, relativeTime } from "@/lib/football/format";
 import { playSound } from "@/lib/football/sound";
@@ -19,8 +20,20 @@ interface Props {
 }
 
 function Field({ label, value }: { label: string; value: string | null }) {
+  const [pulse, setPulse] = useState(0);
   return (
-    <div className="glass-panel rounded-lg px-3 py-2">
+    <div
+      key={pulse}
+      onClick={() => {
+        setPulse((n) => n + 1);
+        try {
+          navigator.vibrate?.(8);
+        } catch {
+          /* no haptics */
+        }
+      }}
+      className={`glass-panel aura-rim cursor-pointer rounded-lg px-3 py-2 select-none ${pulse ? "field-pulse" : ""}`}
+    >
       <dt className="text-[11px] tracking-wide text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 truncate text-sm font-medium text-foreground">
         {value ?? <span className="text-xs font-normal text-muted-foreground">غير متوفر</span>}
@@ -139,6 +152,18 @@ export function PlayerProfileOverlay({
     return () => root.classList.remove("fb-overlay-open");
   }, []);
 
+  const aura = clubAura(displayedClub);
+  const archetype = archetypeFor(profile?.position ?? seed.position);
+  const tickerItems = [
+    ...(profile?.achievements ?? []).slice(0, 6),
+    displayedClub ? `يلعب الآن في ${displayedClub}` : null,
+    profile?.news[0]?.title ?? null,
+  ].filter((x): x is string => !!x);
+  const [tickerPaused, setTickerPaused] = useState(false);
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setTickerPaused(true);
+  }, []);
+
   return (
     <div
       role="dialog"
@@ -146,8 +171,10 @@ export function PlayerProfileOverlay({
       aria-label={`ملف اللاعب ${name}`}
       className="animate-overlay-in fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background/90"
       data-fb-overlay
+      style={{ "--aura-a": aura.a, "--aura-b": aura.b } as React.CSSProperties}
     >
-      <div className="mx-auto min-h-full w-full max-w-xl pb-[max(2rem,env(safe-area-inset-bottom))]">
+      <div className="club-aura pointer-events-none fixed inset-0 -z-0" aria-hidden />
+      <div className="relative mx-auto min-h-full w-full max-w-xl pb-[max(2rem,env(safe-area-inset-bottom))]">
         <div className="glass-bar sticky top-0 z-10 flex items-center justify-between gap-2 px-4 py-3">
           <button
             type="button"
@@ -218,7 +245,7 @@ export function PlayerProfileOverlay({
 
         <div className="animate-rise-in stagger-sections px-4 pt-2">
           <div className="flex items-end gap-4">
-            <div className="bubble-shell relative h-28 w-28 shrink-0 overflow-hidden rounded-full shadow-[var(--shadow-lift)]">
+            <div className="bubble-shell aura-rim relative h-28 w-28 shrink-0 overflow-hidden rounded-full shadow-[var(--shadow-lift)]">
               {image ? (
                 <img
                   src={image}
@@ -249,6 +276,12 @@ export function PlayerProfileOverlay({
                   .filter(Boolean)
                   .join(" · ") || "غير متوفر"}
               </p>
+              {archetype && (
+                <p className="aura-badge animate-rise-in mt-1.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-foreground ms-1.5">
+                  <span aria-hidden>{archetype.icon}</span>
+                  {archetype.label}
+                </p>
+              )}
             </div>
           </div>
 
@@ -534,6 +567,25 @@ export function PlayerProfileOverlay({
             </>
           )}
         </div>
+        {profile && tickerItems.length > 0 && (
+          <div className={`glass-bar aura-rim sticky bottom-0 z-10 mt-6 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 border-t px-3 py-2 ${tickerPaused ? "ticker-paused" : ""}`}>
+            <div className="min-w-0 overflow-hidden" aria-label="شريط إنجازات اللاعب">
+              <div className="ticker-track flex w-max gap-8 text-xs whitespace-nowrap text-silver">
+                {[...tickerItems, ...tickerItems].map((t, i) => (
+                  <span key={i} aria-hidden={i >= tickerItems.length}>✦ {t}</span>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setTickerPaused((v) => !v)}
+              aria-label={tickerPaused ? "تشغيل الشريط" : "إيقاف الشريط"}
+              className="glass-panel flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-foreground"
+            >
+              {tickerPaused ? <Play className="h-3 w-3" aria-hidden /> : <Pause className="h-3 w-3" aria-hidden />}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

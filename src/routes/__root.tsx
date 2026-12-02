@@ -172,7 +172,7 @@ function RootComponent() {
 
   useEffect(() => {
     setupPwa();
-    if (supportsRefraction()) document.documentElement.dataset.lg = "refract";
+    if (supportsRefraction()) document.documentElement.dataset["lg"] = "refract";
   }, []);
 
   return (
