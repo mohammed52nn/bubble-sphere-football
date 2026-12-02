@@ -94,7 +94,9 @@ export function PlayerProfileOverlay({
 
   const image = profile?.image ?? seed.image;
   const name = profile?.displayName ?? seed.displayName;
-  const clubCheck = useCurrentClubVerification(profile);
+  // Coaches have no "current club" to verify from line-ups; their team comes straight from Wikidata.
+  const isCoach = (profile?.role ?? seed.role) === "coach";
+  const clubCheck = useCurrentClubVerification(isCoach ? null : profile);
   const verifiedClub = clubCheck.data;
   const clubKey = `fb:club-override:${seed.latinName}`;
   const [manualClub, setManualClub] = useState<string | null>(null);
@@ -306,8 +308,8 @@ export function PlayerProfileOverlay({
                   label="العمر"
                   value={profile.age ? `${profile.age} سنة` : null}
                 />
-                <Field label="القدم المفضلة" value={profile.preferredFoot} />
-                <Field label="الرقم" value={profile.shirtNumber} />
+                {!isCoach && <Field label="القدم المفضلة" value={profile.preferredFoot} />}
+                {!isCoach && <Field label="الرقم" value={profile.shirtNumber} />}
                 <Field label="الطول" value={profile.height} />
                 {profile.marketValue && <Field label="القيمة السوقية" value={profile.marketValue} />}
                 {profile.rating && <Field label="التقييم" value={profile.rating} />}
@@ -366,7 +368,7 @@ export function PlayerProfileOverlay({
                 )}
               </div>
 
-              <Section title="لماذا هذا النادي؟">
+              {!isCoach && <Section title="لماذا هذا النادي؟">
                 {!verifiedClub || clubCheck.deepChecking ? (
                   <p className="glass-card px-4 py-3 text-xs text-muted-foreground" aria-live="polite">
                     جارٍ التحقق من النادي الحالي في الأخبار والتشكيلات…
@@ -410,7 +412,7 @@ export function PlayerProfileOverlay({
                     )}
                   </>
                 )}
-              </Section>
+              </Section>}
 
               {profile.bio && (
                 <Section title="نبذة">

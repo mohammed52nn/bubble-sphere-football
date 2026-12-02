@@ -164,10 +164,10 @@ export function classifyQuery(query: string): QueryIntent {
 }
 
 /** Unbiased shuffle (the `sort(() => Math.random() - 0.5)` trick favours some orders). */
-export function shuffled<T>(items: readonly T[]): T[] {
+export function shuffled<T>(items: readonly T[], random: () => number = Math.random): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [copy[i], copy[j]] = [copy[j] as T, copy[i] as T];
   }
   return copy;

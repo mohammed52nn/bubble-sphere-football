@@ -6,6 +6,8 @@ export interface PlayerSeed {
   qid?: string | null;
   wikiAr?: string | null;
   wikiEn?: string | null;
+  /** Home-screen role; absent for search results. */
+  role?: "player" | "keeper" | "coach";
   displayName: string; // Arabic display name
   latinName: string; // English/Latin name
   club: string | null;
@@ -38,6 +40,7 @@ export interface NewsItem {
 
 export interface PlayerProfile {
   id: string;
+  role?: "player" | "keeper" | "coach";
   fullName: string | null;
   displayName: string;
   latinName: string;

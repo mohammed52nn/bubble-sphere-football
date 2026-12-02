@@ -11,6 +11,7 @@ import { useBubbleField } from "@/hooks/useBubbleField";
 import { useOnline } from "@/hooks/useSmartProgress";
 import { discoverPlayers, getPlayerProfile } from "@/lib/football.functions";
 import type { PlayerSeed } from "@/lib/football/types";
+import { HOME_SIZE } from "@/lib/football/home-pool";
 import { rememberPlayers } from "@/lib/football/seen-players";
 
 
@@ -40,14 +41,8 @@ function Index() {
   const [typing, setTyping] = useState(false);
   const [active, setActive] = useState<PlayerSeed | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
-  const [capacity, setCapacity] = useState(6);
-
-  useEffect(() => {
-    const measure = () => setCapacity(window.innerWidth >= 768 ? 8 : 6);
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-  }, []);
+  // Same number of bubbles on every device: 9 players + 1 goalkeeper + 1 coach.
+  const capacity = HOME_SIZE;
 
   const discovery = useQuery({
     queryKey: ["discover", query, refreshCount],
@@ -100,6 +95,7 @@ function Index() {
           latinName: active.latinName,
           displayName: active.displayName,
           ...(active.qid ? { qid: active.qid } : {}),
+          ...(active.role ? { role: active.role } : {}),
           refresh: false,
         },
       });
@@ -114,6 +110,7 @@ function Index() {
           latinName: active.latinName,
           displayName: active.displayName,
           ...(active.qid ? { qid: active.qid } : {}),
+          ...(active.role ? { role: active.role } : {}),
           refresh: true,
         },
       });

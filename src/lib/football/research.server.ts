@@ -1,4 +1,5 @@
-import { engineSearch } from "./search-engine.server";
+import { coachClubOf, engineSearch, resolveHomePerson } from "./search-engine.server";
+import { HOME_POOL, pickHome } from "./home-pool";
 import { rosterMatches, shuffled } from "./query-classify";
 import { ROSTER } from "./roster";
 import { packFor } from "./player-pack";
@@ -34,6 +35,7 @@ function clean(value: unknown): string | null {
 interface DiscoveryRaw {
   interpretation?: string;
   players?: {
+    role?: "player" | "keeper" | "coach" | undefined;
     qid?: string | undefined;
     wikiAr?: string | undefined;
     wikiEn?: string | undefined;
@@ -59,6 +61,7 @@ async function enrich(raw: NonNullable<DiscoveryRaw["players"]>[number]): Promis
   const pack = packFor(latinName);
   return {
     id: seedId(latinName, raw.qid),
+    ...(raw.role ? { role: raw.role } : {}),
     qid: raw.qid ?? null,
     wikiAr: raw.wikiAr ?? null,
     wikiEn: raw.wikiEn ?? null,
@@ -66,7 +69,7 @@ async function enrich(raw: NonNullable<DiscoveryRaw["players"]>[number]): Promis
     latinName,
     club: clean(raw.club),
     nationality: clean(raw.nationality) ?? pack?.nationality ?? null,
-    position: clean(raw.position) ?? pack?.position ?? null,
+    position: raw.role === "coach" ? "مدرب" : clean(raw.position) ?? pack?.position ?? null,
     fame: raw.fame ?? "known",
     reason: clean(raw.reason),
     image: portrait?.image ?? null,
@@ -96,8 +99,35 @@ async function rosterFallback(query: string | null, exclude: string[]): Promise<
   };
 }
 
+/** Home screen: 9 players + 1 goalkeeper + 1 coach, random, each pinned to one Wikidata person. */
+async function homeSeeds(exclude: string[]): Promise<DiscoveryResult> {
+  const skip = new Set(exclude);
+  const everyone = [...HOME_POOL.player, ...HOME_POOL.keeper, ...HOME_POOL.coach];
+  const picks = pickHome(new Set(everyone.filter((p) => skip.has(slug(p.latinName))).map((p) => p.latinName)));
+  const seeds = await Promise.all(
+    picks.map(async (p) => {
+      const identity = await Promise.race([
+        resolveHomePerson(p.latinName, p.role).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+      ]);
+      return enrich({
+        latinName: p.latinName,
+        displayName: p.displayName,
+        role: p.role,
+        fame: "known",
+        club: identity?.club ?? null,
+        qid: identity?.qid,
+        wikiAr: identity?.wikiAr ?? undefined,
+        wikiEn: identity?.wikiEn ?? undefined,
+      });
+    }),
+  );
+  const players = seeds.filter((s): s is PlayerSeed => s !== null);
+  return players.length ? { players, interpretation: null, degraded: false } : rosterFallback(null, exclude);
+}
+
 export async function discover(query: string | null, exclude: string[]): Promise<DiscoveryResult> {
-  if (!query?.trim()) return rosterFallback(null, exclude);
+  if (!query?.trim()) return homeSeeds(exclude);
   const result = await engineSearch(query).catch(() => null);
   if (result?.hits.length) {
     const skip = new Set(exclude);
@@ -131,6 +161,7 @@ export async function profileFor(args: {
   latinName: string;
   displayName: string;
   qid?: string | undefined;
+  role?: "player" | "keeper" | "coach" | undefined;
   refresh?: boolean;
 }): Promise<PlayerProfile> {
   const key = `profile:${seedId(args.latinName, args.qid)}`;
@@ -144,6 +175,8 @@ export async function profileFor(args: {
     // The built-in pack is matched by name: drop it when its birth date contradicts the person we resolved.
     const byName = packFor(args.latinName);
     const pack = byName && facts?.birthDate && byName.birthDate && byName.birthDate !== facts.birthDate ? null : byName;
+    const coach = args.role === "coach";
+    const coachClub = coach && args.qid ? await coachClubOf(args.qid).catch(() => null) : null;
     const [portrait, news] = await Promise.all([
       (args.qid && !facts
         ? Promise.resolve(null)
@@ -155,10 +188,10 @@ export async function profileFor(args: {
       fullName: pack?.fullName ?? previous?.fullName,
       birthDate: facts?.birthDate ?? pack?.birthDate ?? previous?.birthDate,
       nationality: pack?.nationality ?? facts?.nationality ?? previous?.nationality,
-      position: pack?.position ?? facts?.position ?? previous?.position,
+      position: coach ? "مدرب" : pack?.position ?? facts?.position ?? previous?.position,
       height: pack?.height ?? facts?.height ?? previous?.height,
       // Live club first; if open data is busy, the pack's still-open career stint (e.g. "2021–") keeps the field filled.
-      club: facts?.club ?? previous?.club ?? [...(pack?.career ?? [])].reverse().find((step) => /–\s*$/.test(step.period))?.club,
+      club: coach ? coachClub : facts?.club ?? previous?.club ?? [...(pack?.career ?? [])].reverse().find((step) => /–\s*$/.test(step.period))?.club,
       preferredFoot: pack?.foot ?? facts?.foot ?? previous?.preferredFoot,
       shirtNumber: facts?.shirtNumber ?? previous?.shirtNumber,
       bio: pack?.bio ?? portrait?.bio ?? previous?.bio,
@@ -175,6 +208,7 @@ export async function profileFor(args: {
 
     const result: PlayerProfile = {
       id: seedId(args.latinName, args.qid),
+      ...(args.role ? { role: args.role } : {}),
       fullName: clean(ai["fullName"]),
       displayName: clean(ai["displayName"]) ?? args.displayName,
       latinName: clean(ai["latinName"]) ?? args.latinName,
@@ -183,8 +217,8 @@ export async function profileFor(args: {
       age: ageFrom(birthDate),
       club: clean(ai["club"]),
       position: clean(ai["position"]),
-      preferredFoot: clean(ai["preferredFoot"]),
-      shirtNumber: clean(ai["shirtNumber"]),
+      preferredFoot: coach ? null : clean(ai["preferredFoot"]),
+      shirtNumber: coach ? null : clean(ai["shirtNumber"]),
       height: clean(ai["height"]),
       marketValue: clean(ai["marketValue"]),
       rating: clean(ai["rating"]),

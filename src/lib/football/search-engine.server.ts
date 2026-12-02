@@ -293,3 +293,55 @@ async function answer(query: string): Promise<EngineResult | null> {
     return { hits: [player, ...stars], interpretation: `عرضنا ${player.displayName} ومعه نجوم آخرون للاكتشاف.${fixed}` };
   });
 }
+
+export interface HomeIdentity {
+  qid: string;
+  wikiAr: string | null;
+  wikiEn: string | null;
+  club: string | null;
+}
+
+/**
+ * Pin a home-screen name to ONE Wikidata person (the most notable one, so "Pelé" is the legend),
+ * with his own Wikipedia pages and, if still open, his current club (a coach's team for coaches).
+ */
+export async function resolveHomePerson(latinName: string, role: "player" | "keeper" | "coach"): Promise<HomeIdentity | null> {
+  return cached(`home-id:${role}:${latinName}`, 7 * 86400000, async () => {
+    if (role !== "coach") {
+      const best = pickPrimary((await lookupEntities(latinName)).filter((e) => e.kind === "player"));
+      return best ? { qid: best.qid, wikiAr: best.wikiAr, wikiEn: best.wikiEn, club: best.clubAr } : null;
+    }
+    const search = await getJson(
+      `https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&type=item&limit=6&language=en&search=${encodeURIComponent(latinName)}`,
+      9000,
+    );
+    const ids: string[] = (search.search ?? []).map((s: { id: string }) => s.id).filter((id: string) => /^Q\d+$/.test(id));
+    if (!ids.length) return null;
+    const rows = await sparql(`SELECT ?p ?links ?arT ?enT ?clubAr WHERE {
+      VALUES ?p { ${ids.map((i) => `wd:${i}`).join(" ")} }
+      ?p wdt:P106 wd:Q628099 .
+      OPTIONAL { ?p wikibase:sitelinks ?links }
+      OPTIONAL { ?arW schema:about ?p ; schema:isPartOf <https://ar.wikipedia.org/> ; schema:name ?arT }
+      OPTIONAL { ?enW schema:about ?p ; schema:isPartOf <https://en.wikipedia.org/> ; schema:name ?enT }
+      OPTIONAL { ?club p:P286 ?st . ?st ps:P286 ?p . FILTER NOT EXISTS { ?st pq:P582 ?e }
+        ?club wdt:P31/wdt:P279* wd:Q476028 .
+        ?club rdfs:label ?clubAr FILTER(lang(?clubAr)="ar") } }`);
+    const top = [...rows].sort((a, b) => Number(b["links"] ?? 0) - Number(a["links"] ?? 0))[0];
+    if (!top) return null;
+    const topQid = top["p"]?.split("/").pop() ?? "";
+    const mine = rows.filter((r) => r["p"]?.split("/").pop() === topQid);
+    return { qid: topQid, wikiAr: top["arT"] ?? null, wikiEn: top["enT"] ?? null, club: mine.find((r) => r["clubAr"])?.["clubAr"] ?? null };
+  });
+}
+
+/** A coach's current team (Arabic name) from Wikidata, or null. */
+export async function coachClubOf(qid: string): Promise<string | null> {
+  if (!/^Q\d+$/.test(qid)) return null;
+  return cached(`coach-club:${qid}`, 86400000, async () => {
+    const rows = await sparql(`SELECT ?clubAr WHERE {
+      ?club p:P286 ?st . ?st ps:P286 wd:${qid} . FILTER NOT EXISTS { ?st pq:P582 ?e }
+      ?club wdt:P31/wdt:P279* wd:Q476028 .
+      ?club rdfs:label ?clubAr FILTER(lang(?clubAr)="ar") } LIMIT 3`);
+    return rows[0]?.["clubAr"] ?? "";
+  }).then((v) => v || null);
+}
