@@ -184,3 +184,29 @@ test("spelling variants cover the usual slips", () => {
   expect(spellingVariants("Ronaldoo")).toContain("Ronaldo");
   expect(spellingVariants("Messi")).not.toContain("Messi");
 });
+
+// ---- home screen mix --------------------------------------------------------------------------
+
+import { HOME_POOL, HOME_SIZE, pickHome } from "./home-pool";
+
+test("home screen: 11 bubbles = 9 players + 1 goalkeeper + 1 coach, no repeats", () => {
+  for (let i = 0; i < 50; i++) {
+    const picks = pickHome();
+    expect(picks.length).toBe(HOME_SIZE);
+    expect(HOME_SIZE).toBe(11);
+    expect(picks.filter((p) => p.role === "player").length).toBe(9);
+    expect(picks.filter((p) => p.role === "keeper").length).toBe(1);
+    expect(picks.filter((p) => p.role === "coach").length).toBe(1);
+    expect(new Set(picks.map((p) => p.latinName)).size).toBe(11);
+  }
+});
+
+test("home screen pools mix legends and today's players, and are random", () => {
+  expect(HOME_POOL.player.some((p) => p.latinName === "Pelé")).toBe(true);
+  expect(HOME_POOL.player.some((p) => p.latinName === "Mohamed Salah")).toBe(true);
+  const seen = new Set<string>();
+  for (let i = 0; i < 40; i++) seen.add(pickHome().map((p) => p.latinName).join("|"));
+  expect(seen.size).toBeGreaterThan(30);
+  const skipped = pickHome(new Set(["Pep Guardiola"]));
+  expect(skipped.some((p) => p.latinName === "Pep Guardiola")).toBe(false);
+});

@@ -50,7 +50,7 @@ export function BubbleField({ bubbles, layouts, loading, failed, activeId = null
   }
 
   return (
-    <div className="relative min-h-[74vh] w-full" aria-label="حقل فقاعات اللاعبين">
+    <div className="relative mx-auto aspect-[3/4.4] w-full max-w-xl" aria-label="حقل فقاعات اللاعبين">
       {bubbles.map((bubble) => {
         const layout = layouts.get(bubble.key);
         if (!layout) return null;

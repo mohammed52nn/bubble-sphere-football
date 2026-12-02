@@ -15,6 +15,7 @@ const profileInput = z.object({
   latinName: z.string().trim().min(1).max(120),
   displayName: z.string().trim().min(1).max(120),
   qid: z.string().regex(/^Q\d{1,12}$/).optional(),
+  role: z.enum(["player", "keeper", "coach"]).optional(),
   refresh: z.boolean().default(false),
 });
 

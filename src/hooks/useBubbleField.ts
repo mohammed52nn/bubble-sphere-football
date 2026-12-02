@@ -19,10 +19,12 @@ const MAX_CYCLE = 50000;
 function layoutFor(slot: number, seedId: string, capacity: number): BubbleLayout {
   const cols = capacity <= 6 ? 2 : 3;
   const rows = Math.ceil(capacity / cols);
-  const col = slot % cols;
   const row = Math.floor(slot / cols) % rows;
+  // A short last row (11 = 3+3+3+2) is centred instead of leaving a hole in a corner.
+  const inRow = Math.min(cols, capacity - row * cols);
+  const col = (slot % cols) + (cols - inRow) / 2;
 
-  const baseSize = cols === 2 ? 36 : 24;
+  const baseSize = cols === 2 ? 36 : 27;
   const size = baseSize * (0.86 + seededRandom(seedId, 11) * 0.3);
 
   const cellW = 100 / cols;
@@ -94,8 +96,14 @@ export function useBubbleField(options: {
     [capacity, later],
   );
 
-  const topUp = useCallback(async (): Promise<PlayerSeed | null> => {
-    const next = pool.current.shift();
+  /** Next unused seed; a bubble is replaced by one of the same role (player / goalkeeper / coach). */
+  const take = (role: PlayerSeed["role"]): PlayerSeed | undefined => {
+    const index = pool.current.findIndex((seed) => seed.role === role);
+    return index >= 0 ? pool.current.splice(index, 1)[0] : role ? undefined : pool.current.shift();
+  };
+
+  const topUp = useCallback(async (role: PlayerSeed["role"]): Promise<PlayerSeed | null> => {
+    const next = take(role);
     if (next) return next;
     if (!onNeedSeeds || fetching.current) return null;
     fetching.current = true;
@@ -109,7 +117,8 @@ export function useBubbleField(options: {
     } finally {
       fetching.current = false;
     }
-    return pool.current.shift() ?? null;
+    return take(role) ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onNeedSeeds]);
 
   const swapOne = useCallback(async () => {
@@ -117,7 +126,7 @@ export function useBubbleField(options: {
     if (current.length === 0) return;
     const target = current[Math.floor(Math.random() * current.length)];
     if (!target) return;
-    const incoming = await topUp();
+    const incoming = await topUp(target.seed.role);
     if (!incoming) return;
 
     setBubbles((list) =>
