@@ -34,16 +34,16 @@ function clean(value: unknown): string | null {
 interface DiscoveryRaw {
   interpretation?: string;
   players?: {
-    qid?: string;
-    wikiAr?: string;
-    wikiEn?: string;
-    displayName?: string;
-    latinName?: string;
-    club?: string | null;
-    nationality?: string;
-    position?: string;
-    fame?: PlayerSeed["fame"];
-    reason?: string;
+    qid?: string | undefined;
+    wikiAr?: string | undefined;
+    wikiEn?: string | undefined;
+    displayName?: string | undefined;
+    latinName?: string | undefined;
+    club?: string | null | undefined;
+    nationality?: string | undefined;
+    position?: string | undefined;
+    fame?: PlayerSeed["fame"] | undefined;
+    reason?: string | undefined;
   }[];
 }
 
@@ -130,7 +130,7 @@ function ageFrom(birthDate: string | null): number | null {
 export async function profileFor(args: {
   latinName: string;
   displayName: string;
-  qid?: string;
+  qid?: string | undefined;
   refresh?: boolean;
 }): Promise<PlayerProfile> {
   const key = `profile:${seedId(args.latinName, args.qid)}`;

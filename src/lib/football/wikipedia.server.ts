@@ -55,7 +55,7 @@ export async function resolvePortrait(
   latinName: string,
   arabicName: string,
   /** Exact Wikipedia page titles of the person (from Wikidata). When given, no name guessing happens. */
-  titles?: { ar?: string | null; en?: string | null },
+  titles?: { ar?: string | null | undefined; en?: string | null | undefined },
 ): Promise<WikiPortrait> {
   const exact = Boolean(titles?.ar || titles?.en);
   const key = `wiki:${latinName}|${arabicName}|${titles?.ar ?? ""}|${titles?.en ?? ""}`;
