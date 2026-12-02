@@ -2,6 +2,10 @@ export type Fame = "global" | "known" | "emerging" | "unknown";
 
 export interface PlayerSeed {
   id: string;
+  /** Wikidata item of this exact person: keeps namesakes (two Peles) apart through the whole pipeline. */
+  qid?: string | null;
+  wikiAr?: string | null;
+  wikiEn?: string | null;
   displayName: string; // Arabic display name
   latinName: string; // English/Latin name
   club: string | null;

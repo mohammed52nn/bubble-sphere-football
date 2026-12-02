@@ -51,10 +51,21 @@ export interface WikiPortrait {
  * Real-photo resolution ladder: exact page (en) -> exact page (ar) ->
  * search (en "<name> footballer") -> search (ar). Never returns a broken URL.
  */
-export async function resolvePortrait(latinName: string, arabicName: string): Promise<WikiPortrait> {
-  const key = `wiki:${latinName}|${arabicName}`;
+export async function resolvePortrait(
+  latinName: string,
+  arabicName: string,
+  /** Exact Wikipedia page titles of the person (from Wikidata). When given, no name guessing happens. */
+  titles?: { ar?: string | null; en?: string | null },
+): Promise<WikiPortrait> {
+  const exact = Boolean(titles?.ar || titles?.en);
+  const key = `wiki:${latinName}|${arabicName}|${titles?.ar ?? ""}|${titles?.en ?? ""}`;
   return cached<WikiPortrait>(key, 12 * 60 * 60 * 1000, async () => {
-    const attempts: Array<() => Promise<Summary | null>> = [
+    const attempts: Array<() => Promise<Summary | null>> = exact
+      ? [
+          ...(titles?.ar ? [() => summary("ar", titles.ar as string)] : []),
+          ...(titles?.en ? [() => summary("en", titles.en as string)] : []),
+        ]
+      : [
       () => summary("ar", arabicName),
       async () => {
         const t = await searchTitle("ar", `${arabicName} لاعب كرة قدم`);

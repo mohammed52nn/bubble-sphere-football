@@ -185,3 +185,42 @@ export function rosterMatches<T extends { latinName: string; displayName: string
     return words.every((word) => hay.includes(word));
   });
 }
+
+/** "بيليه (لاعب كرة قدم)" → "بيليه": drop a trailing disambiguation in brackets from a label. */
+export function cleanLabel(label: string): string {
+  return label.replace(/\s*[(（][^)）]*[)）]\s*$/, "").trim() || label.trim();
+}
+
+/**
+ * Of several search hits, which one is "the" answer? If the best match is a player, prefer the most
+ * notable player among the hits (so "Pelé" gives the legend, not a namesake); clubs and national
+ * teams keep Wikidata's own relevance order. Ties keep the original order.
+ */
+export function pickPrimary<T extends { kind: string; links: number }>(entities: readonly T[]): T | undefined {
+  const first = entities[0];
+  if (!first || first.kind !== "player") return first;
+  let best = first;
+  for (const entity of entities) if (entity.kind === "player" && entity.links > best.links) best = entity;
+  return best;
+}
+
+/** Other plausible spellings of a name that found nothing (Arabic letter variants, doubled Latin letters). */
+export function spellingVariants(text: string): string[] {
+  const t = text.trim();
+  const out = new Set<string>();
+  if (/[؀-ۿ]/.test(t)) {
+    out.add(t.replace(/[أإآ]/g, "ا"));
+    out.add(t.replace(/ى/g, "ي"));
+    out.add(t.replace(/ي(?=\s|$)/g, "ى"));
+    out.add(t.replace(/ة/g, "ه"));
+    out.add(t.replace(/ه(?=\s|$)/g, "ة"));
+    out.add(t.replace(/(.)\1+/g, "$1"));
+  } else {
+    const plain = t.normalize("NFD").replace(/[̀-ͯ]/g, "");
+    out.add(plain);
+    out.add(plain.replace(/([a-z])\1+/gi, "$1"));
+    out.add(plain.replace(/ph/gi, "f").replace(/ou/gi, "u"));
+  }
+  out.delete(t);
+  return [...out].filter(Boolean).slice(0, 4);
+}

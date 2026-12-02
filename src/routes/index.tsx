@@ -89,7 +89,7 @@ function Index() {
 
 
   const profile = useQuery({
-    queryKey: ["profile", active?.latinName],
+    queryKey: ["profile", active?.id],
     enabled: active !== null,
     staleTime: 10 * 60 * 1000,
     retry: 0,
@@ -99,6 +99,7 @@ function Index() {
         data: {
           latinName: active.latinName,
           displayName: active.displayName,
+          ...(active.qid ? { qid: active.qid } : {}),
           refresh: false,
         },
       });
@@ -112,12 +113,13 @@ function Index() {
         data: {
           latinName: active.latinName,
           displayName: active.displayName,
+          ...(active.qid ? { qid: active.qid } : {}),
           refresh: true,
         },
       });
     },
     onSuccess: (result) => {
-      queryClient.setQueryData(["profile", result.latinName], result);
+      queryClient.setQueryData(["profile", active?.id], result);
       toast.success("تم تحديث المعلومات.");
     },
     onError: () => toast.error("تعذّر تحديث المعلومات الآن."),
