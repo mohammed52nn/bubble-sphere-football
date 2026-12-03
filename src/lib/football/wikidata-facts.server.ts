@@ -3,7 +3,7 @@ import { cached } from './cache.server';
 import { wikiFetch } from './wiki-fetch.server';
 import type { CareerStep } from './types';
 export interface WikidataFacts {
-  qid: string; birthDate: string | null; nationality: string | null; position: string | null;
+  qid: string; birthDate: string | null; deathDate: string | null; nationality: string | null; position: string | null;
   height: string | null; club: string | null; foot: string | null; shirtNumber: string | null;
   career: CareerStep[]; achievements: string[];
   /** Exact Wikipedia page titles of this person (never guessed from the name). */
@@ -24,7 +24,7 @@ const statements = (e: Entity, p: string) => (e.claims?.[p] ?? []).filter(s => s
 /** `knownQid` is the exact person chosen by search: with it, no name lookup (and no mix-up with a namesake) happens. */
 export async function wikidataFacts(latinName: string, refresh = false, knownQid?: string | null): Promise<WikidataFacts | null> {
   const exactQid = knownQid && /^Q\d+$/.test(knownQid) ? knownQid : null;
-  return cached(`facts:v3:${exactQid ?? latinName}`, 86400000, async () => {
+  return cached(`facts:v4:${exactQid ?? latinName}`, 86400000, async () => {
     let ids: string[];
     if (exactQid) ids = [exactQid];
     else {
@@ -60,7 +60,7 @@ export async function wikidataFacts(latinName: string, refresh = false, knownQid
       const club = label(s.team); return club ? [{ club, period: `${s.start?.slice(0,4) ?? ''}–${s.end?.slice(0,4) ?? ''}`, note: null }] : [];
     });
     const titles = { ar: e.sitelinks?.['arwiki']?.title ?? null, en: e.sitelinks?.['enwiki']?.title ?? null };
-    return { qid, titles, birthDate: time(pick('P569')), nationality: label(id(pick('P1532'))) ?? label(id(pick('P27'))),
+    return { qid, titles, birthDate: time(pick('P569')), deathDate: time(pick('P570')), nationality: label(id(pick('P1532'))) ?? label(id(pick('P27'))),
       position: label(id(pick('P413'))), height, club: label(current?.team ?? null), foot: label(id(pick('P8006'))),
       shirtNumber: typeof current?.number === 'string' ? current.number : null,
       career, achievements: [...new Set(statements(e,'P166').map(s => label(id(value(s.mainsnak)))).filter((s): s is string => !!s))] };

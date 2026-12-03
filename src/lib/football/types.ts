@@ -40,6 +40,12 @@ export interface NewsItem {
 
 export interface PlayerProfile {
   id: string;
+  /** active / retired / deceased (retired is a careful guess from the career; deceased comes from Wikidata). */
+  status?: "active" | "retired" | "deceased" | undefined;
+  deathDate?: string | null | undefined;
+  /** Last club of a retired or deceased player. */
+  lastClub?: string | null | undefined;
+  lastYear?: number | null | undefined;
   role?: "player" | "keeper" | "coach";
   fullName: string | null;
   displayName: string;
