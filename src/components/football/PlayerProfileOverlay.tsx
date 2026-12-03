@@ -19,7 +19,7 @@ interface Props {
   onClose: () => void;
 }
 
-function Field({ label, value }: { label: string; value: string | null }) {
+function Field({ label, value }: { label: string; value: string }) {
   const [pulse, setPulse] = useState(0);
   return (
     <div
@@ -36,7 +36,7 @@ function Field({ label, value }: { label: string; value: string | null }) {
     >
       <dt className="text-[11px] tracking-wide text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 truncate text-sm font-medium text-foreground">
-        {value ?? <span className="text-xs font-normal text-muted-foreground">غير متوفر</span>}
+        {value}
       </dd>
     </div>
   );
@@ -96,14 +96,20 @@ export function PlayerProfileOverlay({
   const name = profile?.displayName ?? seed.displayName;
   // Coaches have no "current club" to verify from line-ups; their team comes straight from Wikidata.
   const isCoach = (profile?.role ?? seed.role) === "coach";
-  const clubCheck = useCurrentClubVerification(isCoach ? null : profile);
+  // Retired / deceased players have no current club to verify either.
+  const status = profile?.status ?? "active";
+  const inactive = status !== "active";
+  const skipClub = isCoach || inactive;
+  const statusLabel = status === "deceased" ? "متوفى" : status === "retired" ? "معتزل" : null;
+  const clubCheck = useCurrentClubVerification(skipClub ? null : profile);
   const verifiedClub = clubCheck.data;
   const clubKey = `fb:club-override:${seed.latinName}`;
   const [manualClub, setManualClub] = useState<string | null>(null);
   const [editingClub, setEditingClub] = useState(false);
   const [clubDraft, setClubDraft] = useState("");
-  const displayedClub = manualClub ??
-    (verifiedClub?.status === "changed" ? verifiedClub.name : profile?.club ?? seed.club);
+  const displayedClub = inactive
+    ? null
+    : manualClub ?? (verifiedClub?.status === "changed" ? verifiedClub.name : profile?.club ?? seed.club);
   useEffect(() => {
     try {
       setManualClub(window.localStorage.getItem(clubKey));
@@ -154,13 +160,42 @@ export function PlayerProfileOverlay({
     return () => root.classList.remove("fb-overlay-open");
   }, []);
 
-  const aura = clubAura(displayedClub);
+  const aura = clubAura(inactive ? profile?.lastClub ?? null : displayedClub);
   const archetype = archetypeFor(profile?.position ?? seed.position);
   const tickerItems = [
     ...(profile?.achievements ?? []).slice(0, 6),
-    displayedClub ? `يلعب الآن في ${displayedClub}` : null,
+    inactive
+      ? [statusLabel, profile?.lastClub ? `آخر نادٍ: ${profile.lastClub}` : null].filter(Boolean).join(" — ")
+      : displayedClub
+        ? `يلعب الآن في ${displayedClub}`
+        : null,
     profile?.news[0]?.title ?? null,
   ].filter((x): x is string => !!x);
+  // Only fields that have a value are shown: an empty box says nothing.
+  const lastSeason = profile?.lastYear ? ` (آخر موسم ${profile.lastYear})` : "";
+  const fields: { label: string; value: string }[] = profile
+    ? [
+        inactive
+          ? { label: "آخر نادٍ", value: profile.lastClub ?? "" }
+          : { label: manualClub ? "النادي (تصحيح يدوي)" : "النادي", value: displayedClub ?? "" },
+        ...(inactive
+          ? [
+              {
+                label: "الحالة",
+                value: status === "deceased" ? `متوفى${profile.deathDate ? ` — ${profile.deathDate.slice(0, 4)}` : ""}` : `معتزل${lastSeason}`,
+              },
+            ]
+          : []),
+        { label: "المركز", value: profile.position ?? "" },
+        { label: "الجنسية", value: profile.nationality ?? "" },
+        { label: status === "deceased" ? "العمر عند الوفاة" : "العمر", value: profile.age ? `${profile.age} سنة` : "" },
+        ...(isCoach || inactive ? [] : [{ label: "القدم المفضلة", value: profile.preferredFoot ?? "" }]),
+        ...(isCoach || inactive ? [] : [{ label: "الرقم", value: profile.shirtNumber ?? "" }]),
+        { label: "الطول", value: profile.height ?? "" },
+        { label: "القيمة السوقية", value: profile.marketValue ?? "" },
+        { label: "التقييم", value: profile.rating ?? "" },
+      ].filter((field) => field.value.trim() !== "")
+    : [];
   const [tickerPaused, setTickerPaused] = useState(false);
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setTickerPaused(true);
@@ -274,7 +309,7 @@ export function PlayerProfileOverlay({
                 {profile?.latinName ?? seed.latinName}
               </p>
               <p className="mt-1.5 inline-block max-w-full truncate rounded-full border border-silver/15 bg-secondary/40 px-2.5 py-0.5 text-xs font-medium text-foreground/90">
-                {[displayedClub, profile?.position ?? seed.position]
+                {[inactive ? statusLabel : displayedClub, profile?.position ?? seed.position]
                   .filter(Boolean)
                   .join(" · ") || "غير متوفر"}
               </p>
@@ -298,24 +333,12 @@ export function PlayerProfileOverlay({
           {profile && (
             <>
               <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                <Field
-                  label={manualClub ? "النادي (تصحيح يدوي)" : "النادي"}
-                  value={displayedClub}
-                />
-                <Field label="المركز" value={profile.position} />
-                <Field label="الجنسية" value={profile.nationality} />
-                <Field
-                  label="العمر"
-                  value={profile.age ? `${profile.age} سنة` : null}
-                />
-                {!isCoach && <Field label="القدم المفضلة" value={profile.preferredFoot} />}
-                {!isCoach && <Field label="الرقم" value={profile.shirtNumber} />}
-                <Field label="الطول" value={profile.height} />
-                {profile.marketValue && <Field label="القيمة السوقية" value={profile.marketValue} />}
-                {profile.rating && <Field label="التقييم" value={profile.rating} />}
+                {fields.map((field) => (
+                  <Field key={field.label} label={field.label} value={field.value} />
+                ))}
               </dl>
 
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+              <div className={`mt-2 flex flex-wrap items-center gap-2 text-xs ${skipClub ? "hidden" : ""}`}>
                 {editingClub ? (
                   <form
                     className="flex w-full flex-wrap items-center gap-2"
@@ -368,7 +391,7 @@ export function PlayerProfileOverlay({
                 )}
               </div>
 
-              {!isCoach && <Section title="لماذا هذا النادي؟">
+              {!skipClub && <Section title="لماذا هذا النادي؟">
                 {!verifiedClub || clubCheck.deepChecking ? (
                   <p className="glass-card px-4 py-3 text-xs text-muted-foreground" aria-live="polite">
                     جارٍ التحقق من النادي الحالي في الأخبار والتشكيلات…

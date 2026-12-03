@@ -5,6 +5,7 @@ import { ROSTER } from "./roster";
 import { packFor } from "./player-pack";
 import { sitelinkTitles, wikidataFacts } from "./wikidata-facts.server";
 import { cacheGet, cacheSet, cached } from "./cache.server";
+import { deriveStatus, yearsBetween } from "./player-status";
 import { fetchArticles } from "./news.server";
 import { resolvePortrait } from "./wikipedia.server";
 import type { DiscoveryResult, NewsItem, PlayerProfile, PlayerSeed } from "./types";
@@ -149,12 +150,11 @@ async function buildNews(arabicName: string, latinName: string, refresh: boolean
   return articles.map((a, index) => ({ ...a, id: `${slug(latinName)}-${index}`, summary: null, relevance: 0.5, reliability: 0.5 }));
 }
 
-function ageFrom(birthDate: string | null): number | null {
-  if (!birthDate) return null;
-  const time = Date.parse(birthDate);
-  if (Number.isNaN(time)) return null;
-  const age = Math.floor((Date.now() - time) / (365.25 * 24 * 3600 * 1000));
-  return age > 12 && age < 70 ? age : null;
+/** Age today, or age at death when a death date is known (legends are older than 70). */
+function ageFrom(birthDate: string | null, deathDate: string | null = null): number | null {
+  const end = deathDate && !Number.isNaN(Date.parse(deathDate)) ? new Date(deathDate) : new Date();
+  const age = yearsBetween(birthDate, end);
+  return age !== null && age > 12 && age < 110 ? age : null;
 }
 
 export async function profileFor(args: {
@@ -203,6 +203,15 @@ export async function profileFor(args: {
     if (facts) sources.push({ label: "ويكي بيانات", url: `https://www.wikidata.org/wiki/${facts.qid}` });
     if (pack) sources.push({ label: "المعلومات الأساسية — ويكيبيديا", url: `https://en.wikipedia.org/wiki/${encodeURIComponent(args.latinName.replace(/ /g, '_'))}` });
     const birthDate = clean(ai["birthDate"]);
+    const careerSteps = (facts?.career.length ? facts.career : pack?.career ?? previous?.career ?? []).map((s) => ({ period: s.period, club: s.club }));
+    const standing = deriveStatus({
+      deathDate: facts?.deathDate ?? null,
+      birthDate,
+      club: coach ? null : clean(ai["club"]),
+      career: careerSteps,
+      coach,
+    });
+    const inactive = standing.status !== "active";
 
     if (portrait?.pageUrl) sources.push({ label: "ويكيبيديا", url: portrait.pageUrl });
 
@@ -214,8 +223,12 @@ export async function profileFor(args: {
       latinName: clean(ai["latinName"]) ?? args.latinName,
       nationality: clean(ai["nationality"]),
       birthDate,
-      age: ageFrom(birthDate),
-      club: clean(ai["club"]),
+      age: ageFrom(birthDate, facts?.deathDate ?? null),
+      club: inactive ? null : clean(ai["club"]),
+      status: standing.status,
+      deathDate: facts?.deathDate ?? null,
+      lastClub: inactive ? standing.lastClub : null,
+      lastYear: inactive ? standing.lastYear : null,
       position: clean(ai["position"]),
       preferredFoot: coach ? null : clean(ai["preferredFoot"]),
       shirtNumber: coach ? null : clean(ai["shirtNumber"]),

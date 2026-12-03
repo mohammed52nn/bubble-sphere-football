@@ -3,9 +3,11 @@ import { afterEach, expect, mock, test } from "bun:test";
 
 let factsFail = false;
 mock.module("./wikidata-facts.server", () => ({
-  wikidataFacts: async () => {
+  wikidataFacts: async (_name: string, _refresh?: boolean, qid?: string) => {
     if (factsFail) throw new Error("wikidata_503");
-    return { qid: "Q1", birthDate: "1992-06-15", nationality: "مصر", position: "جناح", height: null, club: "ليفربول", foot: null, shirtNumber: null, career: [], achievements: [], titles: { ar: null, en: null } };
+    if (qid === "Q999")
+      return { qid, birthDate: "1940-10-23", nationality: "البرازيل", position: "مهاجم", height: "173 سم", club: null, foot: null, shirtNumber: null, career: [{ period: "1956–1974", club: "سانتوس", note: null }], achievements: [], deathDate: "2022-12-29", titles: { ar: null, en: null } };
+    return { qid: "Q1", birthDate: "1992-06-15", nationality: "مصر", position: "جناح", height: null, club: "ليفربول", foot: null, shirtNumber: null, career: [], achievements: [], deathDate: null, titles: { ar: null, en: null } };
   },
   sitelinkTitles: async () => ({}),
 }));
@@ -41,4 +43,14 @@ test("two players with the same name keep separate profiles", async () => {
   const a = await profileFor({ latinName: "Same Name", displayName: "نفس الاسم", qid: "Q111" });
   const b = await profileFor({ latinName: "Same Name", displayName: "نفس الاسم", qid: "Q222" });
   expect(a.id).not.toBe(b.id);
+});
+
+test("a deceased legend shows his last club and age at death, never a current club", async () => {
+  factsFail = false;
+  const p = await profileFor({ latinName: "Old Legend", displayName: "أسطورة", qid: "Q999" });
+  expect(p.status).toBe("deceased");
+  expect(p.club).toBeNull();
+  expect(p.lastClub).toBe("سانتوس");
+  expect(p.age).toBe(82);
+  expect(p.deathDate).toBe("2022-12-29");
 });
