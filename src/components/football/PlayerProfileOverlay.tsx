@@ -3,6 +3,12 @@ import { ExternalLink, Globe, Pause, Play, RotateCw, Share2, ShieldCheck, Users,
 import { toast } from "sonner";
 
 import { LoadingOrb } from "./LoadingOrb";
+import { Achievements } from "./profile/Achievements";
+import { CareerTimeline } from "./profile/CareerTimeline";
+import { ClubLogo } from "./profile/ClubLogo";
+import { PerformanceBars } from "./profile/PerformanceBars";
+import { QuickStatsStrip } from "./profile/QuickStatsStrip";
+import { clubBars, quickStats } from "@/lib/football/profile-view";
 import { archetypeFor, clubAura } from "@/lib/football/club-aura";
 import { isVerifyDebug, useCurrentClubVerification } from "@/hooks/useCurrentClubVerification";
 import { formatDate, initialsOf, relativeTime } from "@/lib/football/format";
@@ -17,6 +23,8 @@ interface Props {
   refreshing: boolean;
   onRefresh: () => void;
   onClose: () => void;
+  /** Where the tapped bubble was: the profile opens from that point. */
+  origin?: { x: number; y: number } | null | undefined;
 }
 
 function Field({ label, value }: { label: string; value: string }) {
@@ -69,6 +77,7 @@ export function PlayerProfileOverlay({
   refreshing,
   onRefresh,
   onClose,
+  origin,
 }: Props) {
   const close = useCallback(() => {
     playSound("close");
@@ -196,6 +205,35 @@ export function PlayerProfileOverlay({
         { label: "التقييم", value: profile.rating ?? "" },
       ].filter((field) => field.value.trim() !== "")
     : [];
+  // Hero: the club chip shows the verified club, or the last club for retired players (with its logo when it matches).
+  const heroClub = inactive ? profile?.lastClub ?? null : displayedClub;
+  const showLogo = !!profile?.clubLogo && (inactive ? true : displayedClub === profile?.club);
+  const shirtNumber = isCoach || inactive ? null : profile?.shirtNumber ?? null;
+  const stats = profile ? quickStats({ career: profile.career, position: profile.position, nationalTeam: profile.nationalTeam }) : { cards: [], note: null };
+  const bars = profile ? clubBars(profile.career, profile.position) : null;
+  const bioSection = profile?.bio ? (
+    <Section title="نبذة">
+      <p className="glass-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">{profile.bio}</p>
+    </Section>
+  ) : null;
+  const performanceSection = bars ? (
+    <Section title="الأداء مع كل نادٍ">
+      <PerformanceBars rows={bars} />
+      <p className="mt-1.5 px-1 text-[10px] leading-relaxed text-muted-foreground/80">الأرقام كما هي مسجّلة في ويكي بيانات لكل نادٍ، وقد تقتصر على الدوري.</p>
+    </Section>
+  ) : null;
+  const careerSection =
+    profile && profile.career.length > 0 ? (
+      <Section title="المسيرة">
+        <CareerTimeline career={profile.career} />
+      </Section>
+    ) : null;
+  const achievementsSection =
+    profile && profile.achievements.length > 0 ? (
+      <Section title="الإنجازات">
+        <Achievements items={profile.achievements} />
+      </Section>
+    ) : null;
   const [tickerPaused, setTickerPaused] = useState(false);
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setTickerPaused(true);
@@ -206,9 +244,13 @@ export function PlayerProfileOverlay({
       role="dialog"
       aria-modal="true"
       aria-label={`ملف اللاعب ${name}`}
-      className="animate-overlay-in fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background/90"
+      className="animate-profile-open fixed inset-0 z-50 overflow-y-auto overscroll-contain bg-background/90"
       data-fb-overlay
-      style={{ "--aura-a": aura.a, "--aura-b": aura.b } as React.CSSProperties}
+      style={{
+        "--aura-a": aura.a,
+        "--aura-b": aura.b,
+        ...(origin ? { transformOrigin: `${origin.x}px ${origin.y}px` } : {}),
+      } as React.CSSProperties}
     >
       <div className="club-aura pointer-events-none fixed inset-0 -z-0" aria-hidden />
       <div className="relative mx-auto min-h-full w-full max-w-xl pb-[max(2rem,env(safe-area-inset-bottom))]">
@@ -281,43 +323,68 @@ export function PlayerProfileOverlay({
 
 
         <div className="animate-rise-in stagger-sections px-4 pt-2">
-          <div className="flex items-end gap-4">
-            <div className="bubble-shell aura-rim relative h-28 w-28 shrink-0 overflow-hidden rounded-full shadow-[var(--shadow-lift)]">
-              {image ? (
-                <img
-                  src={image}
-                  alt={`صورة اللاعب ${name}`}
-                  className="h-full w-full scale-105 object-cover object-top"
-                  style={{ direction: "ltr" }}
-                />
-              ) : (
-                <span className="flex h-full w-full flex-col items-center justify-center gap-1">
-                  <Users className="h-5 w-5 text-primary/80" aria-hidden />
-                  <span className="font-display text-lg font-semibold text-silver/90">
-                    {initialsOf(profile?.latinName ?? seed.latinName)}
+          <div className="relative -mx-4 px-4 pt-6 pb-2 text-center">
+            <div className="hero-glow pointer-events-none absolute inset-x-0 -top-24 h-[26rem]" aria-hidden />
+            <div className="relative mx-auto h-44 w-44">
+              <div className="bubble-shell aura-rim hero-portrait relative h-full w-full overflow-hidden rounded-full">
+                {image ? (
+                  <img
+                    src={image}
+                    alt={`صورة اللاعب ${name}`}
+                    decoding="async"
+                    className="h-full w-full scale-105 object-cover object-top"
+                    style={{ direction: "ltr" }}
+                  />
+                ) : (
+                  <span className="flex h-full w-full flex-col items-center justify-center gap-1">
+                    <Users className="h-7 w-7 text-primary/80" aria-hidden />
+                    <span className="font-display text-2xl font-semibold text-silver/90">
+                      {initialsOf(profile?.latinName ?? seed.latinName)}
+                    </span>
                   </span>
+                )}
+                <span className="bubble-lens pointer-events-none absolute inset-0 rounded-full" aria-hidden />
+                <span className="bubble-rim pointer-events-none absolute inset-0 rounded-full" aria-hidden />
+              </div>
+              {shirtNumber && (
+                <span className="aura-badge font-display absolute -bottom-1 end-1 flex h-10 min-w-10 items-center justify-center rounded-full px-2 text-base font-bold text-foreground tabular-nums" style={{ direction: "ltr" }}>
+                  {shirtNumber}
                 </span>
               )}
-              <span className="bubble-lens pointer-events-none absolute inset-0 rounded-full" aria-hidden />
-              <span className="bubble-rim pointer-events-none absolute inset-0 rounded-full" aria-hidden />
             </div>
-            <div className="min-w-0 pb-1">
-              <h2 className="font-display text-silver-gradient truncate text-2xl leading-tight font-bold">
-                {name}
-              </h2>
-              <p className="truncate text-xs text-muted-foreground" style={{ direction: "ltr" }}>
-                {profile?.latinName ?? seed.latinName}
-              </p>
-              <p className="mt-1.5 inline-block max-w-full truncate rounded-full border border-silver/15 bg-secondary/40 px-2.5 py-0.5 text-xs font-medium text-foreground/90">
-                {[inactive ? statusLabel : displayedClub, profile?.position ?? seed.position]
-                  .filter(Boolean)
-                  .join(" · ") || "غير متوفر"}
-              </p>
+            <h2 className="font-display text-silver-gradient relative mt-4 text-3xl leading-tight font-bold break-words">
+              {name}
+            </h2>
+            <p className="relative mt-0.5 text-xs text-muted-foreground" style={{ direction: "ltr" }}>
+              {profile?.latinName ?? seed.latinName}
+            </p>
+            <div className="relative mt-3 flex flex-wrap items-center justify-center gap-1.5">
+              {statusLabel && (
+                <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${status === "deceased" ? "border-silver/30 bg-secondary/50 text-silver" : "border-silver/25 bg-secondary/40 text-foreground/90"}`}>
+                  {statusLabel}
+                </span>
+              )}
+              {heroClub && (
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-silver/15 bg-secondary/40 px-2.5 py-0.5 text-xs font-medium text-foreground/90">
+                  {showLogo && <ClubLogo src={profile?.clubLogo} alt="" className="h-4 w-4" />}
+                  <span className="truncate">{heroClub}</span>
+                </span>
+              )}
+              {(profile?.position ?? seed.position) && (
+                <span className="rounded-full border border-silver/15 bg-secondary/40 px-2.5 py-0.5 text-xs font-medium text-foreground/90">
+                  {profile?.position ?? seed.position}
+                </span>
+              )}
+              {profile?.nationality && (
+                <span className="rounded-full border border-silver/15 bg-secondary/40 px-2.5 py-0.5 text-xs font-medium text-foreground/90">
+                  {profile.nationality}
+                </span>
+              )}
               {archetype && (
-                <p className="aura-badge animate-rise-in mt-1.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-foreground ms-1.5">
+                <span className="aura-badge animate-rise-in inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-foreground">
                   <span aria-hidden>{archetype.icon}</span>
                   {archetype.label}
-                </p>
+                </span>
               )}
             </div>
           </div>
@@ -332,6 +399,8 @@ export function PlayerProfileOverlay({
 
           {profile && (
             <>
+              <QuickStatsStrip cards={stats.cards} note={stats.note} title={inactive ? "أرقام مسيرته" : "مؤشرات سريعة"} />
+
               <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {fields.map((field) => (
                   <Field key={field.label} label={field.label} value={field.value} />
@@ -437,13 +506,7 @@ export function PlayerProfileOverlay({
                 )}
               </Section>}
 
-              {profile.bio && (
-                <Section title="نبذة">
-                  <p className="glass-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-                    {profile.bio}
-                  </p>
-                </Section>
-              )}
+              {!inactive && bioSection}
 
               {profile.stats.length > 0 && (
                 <Section title="أرقام">
@@ -463,44 +526,19 @@ export function PlayerProfileOverlay({
                 </Section>
               )}
 
-              {profile.career.length > 0 && (
-                <Section title="المسيرة">
-                  <ol className="glass-card divide-y divide-border/60 px-4">
-                    {profile.career.map((step, index) => (
-                      <li key={`${step.club}-${index}`} className="py-3">
-                        <div className="flex items-baseline justify-between gap-3">
-                          <p className="text-sm font-medium text-foreground">{step.club}</p>
-                          <p
-                            className="shrink-0 text-[11px] text-muted-foreground"
-                            style={{ direction: "ltr" }}
-                          >
-                            {step.period}
-                          </p>
-                        </div>
-                        {step.note && (
-                          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                            {step.note}
-                          </p>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                </Section>
-              )}
-
-              {profile.achievements.length > 0 && (
-                <Section title="الإنجازات">
-                  <ul className="flex flex-wrap gap-2">
-                    {profile.achievements.map((item) => (
-                      <li
-                        key={item}
-                        className="glass-panel rounded-full px-3 py-1.5 text-xs text-silver"
-                      >
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </Section>
+              {inactive ? (
+                <>
+                  {careerSection}
+                  {achievementsSection}
+                  {bioSection}
+                  {performanceSection}
+                </>
+              ) : (
+                <>
+                  {performanceSection}
+                  {careerSection}
+                  {achievementsSection}
+                </>
               )}
 
               <Section title="أخبار حديثة">
@@ -510,8 +548,8 @@ export function PlayerProfileOverlay({
                   </p>
                 ) : (
                   <ul className="space-y-2">
-                    {profile.news.map((item) => (
-                      <li key={item.id}>
+                    {profile.news.map((item, index) => (
+                      <li key={item.id} className="reveal" style={{ "--i": Math.min(index, 6) } as React.CSSProperties}>
                         <a
                           href={item.sourceUrl}
                           target="_blank"

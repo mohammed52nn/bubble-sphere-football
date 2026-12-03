@@ -40,6 +40,12 @@ function Index() {
   const [query, setQuery] = useState("");
   const [typing, setTyping] = useState(false);
   const [active, setActive] = useState<PlayerSeed | null>(null);
+  // Where the tapped bubble was, so the profile can open out of it.
+  const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
+  const openPlayer = useCallback((seed: PlayerSeed, from?: { x: number; y: number }) => {
+    setOrigin(from ?? null);
+    setActive(seed);
+  }, []);
   const [refreshCount, setRefreshCount] = useState(0);
   // Same number of bubbles on every device: 9 players + 1 goalkeeper + 1 coach.
   const capacity = HOME_SIZE;
@@ -157,7 +163,7 @@ function Index() {
         loading={!bootDone || (field.bubbles.length === 0 && discovery.isFetching)}
         failed={discovery.isError}
         activeId={active?.id ?? null}
-        onOpen={setActive}
+        onOpen={openPlayer}
         onRetry={() => void discovery.refetch()}
       />
 
@@ -185,6 +191,7 @@ function Index() {
           failed={profile.isError}
           refreshing={refresh.isPending}
           onRefresh={() => refresh.mutate()}
+          origin={origin}
           onClose={() => setActive(null)}
         />
       )}

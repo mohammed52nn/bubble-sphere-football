@@ -730,3 +730,67 @@ html.fb-lite {
   to { transform: translateX(50%); }
 }
 html.fb-paused .club-aura, .ticker-paused .ticker-track { animation-play-state: paused; }
+
+/* ---------- Player profile 2.0 ---------- */
+/* Opening: the profile grows out of the tapped bubble (origin set inline); transform/opacity only. */
+@utility animate-profile-open {
+  animation: profile-open 0.42s cubic-bezier(0.22, 0.68, 0.24, 1) both;
+}
+@keyframes profile-open {
+  from { opacity: 0; transform: scale(0.82); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Soft staggered reveal for cards; --i is the position in the list. */
+.reveal {
+  animation: rise-in 0.5s cubic-bezier(0.22, 0.68, 0.24, 1) both;
+  animation-delay: calc(var(--i, 0) * 55ms + 120ms);
+}
+
+/* Cinematic hero: club-colour light behind the portrait, a slow float, nothing heavy. */
+.hero-glow {
+  background:
+    radial-gradient(48% 42% at 50% 38%, color-mix(in oklab, var(--aura-a) 68%, transparent) 0%, transparent 72%),
+    radial-gradient(70% 55% at 20% 20%, color-mix(in oklab, var(--aura-b) 28%, transparent) 0%, transparent 75%),
+    radial-gradient(60% 50% at 85% 25%, color-mix(in oklab, var(--aura-a) 22%, transparent) 0%, transparent 75%);
+  animation: aura-breathe 9s ease-in-out infinite alternate;
+}
+.hero-portrait {
+  animation: hero-float 7s ease-in-out infinite alternate;
+  box-shadow:
+    0 18px 40px -16px color-mix(in oklab, var(--aura-a) 60%, black),
+    0 0 0 4px color-mix(in oklab, var(--aura-a) 22%, transparent),
+    0 0 46px -8px color-mix(in oklab, var(--aura-a) 65%, transparent);
+}
+@keyframes hero-float {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, -5px, 0); }
+}
+
+/* Performance bars: grow from the right edge (RTL start). */
+.bar-track { background: color-mix(in oklab, var(--foreground) 9%, transparent); }
+.bar-fill {
+  transform-origin: right center;
+  background: linear-gradient(270deg, var(--aura-a, var(--primary)), color-mix(in oklab, var(--aura-a, var(--primary)) 45%, white));
+  animation: bar-grow 0.8s cubic-bezier(0.22, 0.68, 0.24, 1) both;
+  animation-delay: 0.25s;
+}
+.bar-fill-goals {
+  /* A fixed light tone: a club's second colour can be black and vanish on the dark page. */
+  background: linear-gradient(270deg, oklch(0.78 0.11 215), oklch(0.93 0.04 215));
+}
+@keyframes bar-grow { from { transform: scaleX(0); } }
+
+/* Career timeline */
+.timeline-line { background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--aura-a, var(--primary)) 55%, transparent) 12%, color-mix(in oklab, var(--aura-a, var(--primary)) 25%, transparent) 88%, transparent); }
+.timeline-node {
+  background: color-mix(in oklab, var(--foreground) 8%, transparent);
+  border: 1px solid color-mix(in oklab, var(--aura-a, var(--primary)) 35%, var(--glass-border, transparent));
+}
+.timeline-node-current {
+  border-color: color-mix(in oklab, var(--aura-a, var(--primary)) 80%, white);
+  box-shadow: 0 0 18px -4px color-mix(in oklab, var(--aura-a, var(--primary)) 80%, transparent);
+}
+
+html.fb-paused .hero-glow, html.fb-paused .hero-portrait { animation-play-state: paused; }
+html.fb-lite .hero-portrait { animation: none; }

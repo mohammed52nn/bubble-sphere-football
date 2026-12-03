@@ -25,6 +25,20 @@ export interface CareerStep {
   period: string;
   club: string;
   note: string | null;
+  /** Full dates from Wikidata (may be year-only, e.g. "2010-00-00"). */
+  from?: string | null | undefined;
+  to?: string | null | undefined;
+  /** As recorded on the Wikidata club statement; the competition scope is not stated there. */
+  matches?: number | null | undefined;
+  goals?: number | null | undefined;
+  logo?: string | null | undefined;
+}
+
+export interface NationalTeamRecord {
+  name: string;
+  matches: number | null;
+  goals: number | null;
+  period: string;
 }
 
 export interface NewsItem {
@@ -40,6 +54,9 @@ export interface NewsItem {
 
 export interface PlayerProfile {
   id: string;
+  /** Logo of the current club (or last club when retired), when Wikimedia Commons has one. */
+  clubLogo?: string | null | undefined;
+  nationalTeam?: NationalTeamRecord | null | undefined;
   /** active / retired / deceased (retired is a careful guess from the career; deceased comes from Wikidata). */
   status?: "active" | "retired" | "deceased" | undefined;
   deathDate?: string | null | undefined;

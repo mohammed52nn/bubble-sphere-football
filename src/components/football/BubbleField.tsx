@@ -11,7 +11,7 @@ interface Props {
   loading: boolean;
   failed: boolean;
   activeId?: string | null;
-  onOpen: (seed: PlayerSeed) => void;
+  onOpen: (seed: PlayerSeed, origin?: { x: number; y: number }) => void;
   onRetry: () => void;
 }
 
