@@ -8,7 +8,7 @@ import { cacheGet, cacheSet, cached } from "./cache.server";
 import { deriveStatus, yearsBetween } from "./player-status";
 import { fetchArticles } from "./news.server";
 import { resolvePortrait } from "./wikipedia.server";
-import type { DiscoveryResult, NewsItem, PlayerProfile, PlayerSeed } from "./types";
+import type { CareerStep, DiscoveryResult, NewsItem, PlayerProfile, PlayerSeed } from "./types";
 
 
 
@@ -227,6 +227,8 @@ export async function profileFor(args: {
       club: inactive ? null : clean(ai["club"]),
       status: standing.status,
       deathDate: facts?.deathDate ?? null,
+      clubLogo: coach ? null : facts?.clubLogo ?? null,
+      nationalTeam: coach ? null : facts?.nationalTeam ?? null,
       lastClub: inactive ? standing.lastClub : null,
       lastYear: inactive ? standing.lastYear : null,
       position: clean(ai["position"]),
@@ -238,11 +240,16 @@ export async function profileFor(args: {
       // Arabic AI bio first; the Wikipedia summary is a fallback (may be English).
       bio: clean(ai["bio"]) ?? portrait?.bio ?? null,
       career: Array.isArray(ai["career"])
-        ? (ai["career"] as { period?: string; club?: string; note?: string }[])
+        ? (ai["career"] as CareerStep[])
             .map((step) => ({
               period: clean(step.period) ?? "",
               club: clean(step.club) ?? "",
               note: clean(step.note),
+              from: step.from ?? null,
+              to: step.to ?? null,
+              matches: typeof step.matches === "number" ? step.matches : null,
+              goals: typeof step.goals === "number" ? step.goals : null,
+              logo: step.logo ?? null,
             }))
             .filter((step) => step.club)
         : [],

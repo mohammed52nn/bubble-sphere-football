@@ -6,8 +6,8 @@ mock.module("./wikidata-facts.server", () => ({
   wikidataFacts: async (_name: string, _refresh?: boolean, qid?: string) => {
     if (factsFail) throw new Error("wikidata_503");
     if (qid === "Q999")
-      return { qid, birthDate: "1940-10-23", nationality: "البرازيل", position: "مهاجم", height: "173 سم", club: null, foot: null, shirtNumber: null, career: [{ period: "1956–1974", club: "سانتوس", note: null }], achievements: [], deathDate: "2022-12-29", titles: { ar: null, en: null } };
-    return { qid: "Q1", birthDate: "1992-06-15", nationality: "مصر", position: "جناح", height: null, club: "ليفربول", foot: null, shirtNumber: null, career: [], achievements: [], deathDate: null, titles: { ar: null, en: null } };
+      return { qid, birthDate: "1940-10-23", nationality: "البرازيل", position: "مهاجم", height: "173 سم", club: null, foot: null, shirtNumber: null, career: [{ period: "1956–1974", club: "سانتوس", note: null }], achievements: [], deathDate: "2022-12-29", clubLogo: null, nationalTeam: null, titles: { ar: null, en: null } };
+    return { qid: "Q1", birthDate: "1992-06-15", nationality: "مصر", position: "جناح", height: null, club: "ليفربول", foot: null, shirtNumber: null, career: [], achievements: [], deathDate: null, clubLogo: null, nationalTeam: null, titles: { ar: null, en: null } };
   },
   sitelinkTitles: async () => ({}),
 }));

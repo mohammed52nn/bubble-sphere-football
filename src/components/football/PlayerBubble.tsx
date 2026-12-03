@@ -17,7 +17,7 @@ interface Props {
   layout: BubbleLayout;
   phase: "entering" | "live" | "exiting";
   selected?: boolean;
-  onOpen: (seed: PlayerSeed) => void;
+  onOpen: (seed: PlayerSeed, origin?: { x: number; y: number }) => void;
 }
 
 function PlayerBubbleBase({ seed, layout, phase, selected = false, onOpen }: Props) {
@@ -94,7 +94,10 @@ function PlayerBubbleBase({ seed, layout, phase, selected = false, onOpen }: Pro
             setPressed(false);
             resetPointer(event);
           }}
-          onClick={() => onOpen(seed)}
+          onClick={(event) => {
+            const box = event.currentTarget.getBoundingClientRect();
+            onOpen(seed, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+          }}
           aria-label={`عرض ملف اللاعب ${seed.displayName}`}
           className={cn(
             "bubble-shell group relative block aspect-square w-full overflow-hidden rounded-full transition-[transform,translate,scale,box-shadow] duration-[600ms] ease-[cubic-bezier(0.34,1.56,0.64,1)]",
