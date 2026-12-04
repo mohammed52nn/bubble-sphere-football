@@ -3,6 +3,7 @@ import { ExternalLink, Globe, Pause, Play, RotateCw, Share2, ShieldCheck, Users,
 import { toast } from "sonner";
 
 import { LoadingOrb } from "./LoadingOrb";
+import { FavoriteButton } from "./FavoriteButton";
 import { Achievements } from "./profile/Achievements";
 import { CareerTimeline } from "./profile/CareerTimeline";
 import { ClubLogo } from "./profile/ClubLogo";
@@ -170,6 +171,14 @@ export function PlayerProfileOverlay({
   }, []);
 
   const aura = clubAura(inactive ? profile?.lastClub ?? null : displayedClub);
+  const favoriteSeed: PlayerSeed = {
+    ...seed,
+    displayName: name,
+    latinName: profile?.latinName ?? seed.latinName,
+    image,
+    imageSource: profile?.imageSource ?? seed.imageSource,
+    imageKind: image ? "photo" : "fallback",
+  };
   const archetype = archetypeFor(profile?.position ?? seed.position);
   const tickerItems = [
     ...(profile?.achievements ?? []).slice(0, 6),
@@ -264,6 +273,7 @@ export function PlayerProfileOverlay({
             <X className="h-4 w-4" aria-hidden />
           </button>
           <div className="flex items-center gap-2">
+            <FavoriteButton seed={favoriteSeed} />
             <button
               type="button"
               onClick={(event) => {

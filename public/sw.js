@@ -1,5 +1,5 @@
 /* Football Bubbles service worker: offline app shell + static asset cache. */
-const VERSION = "fb-v2";
+const VERSION = "fb-v3";
 const SHELL = `${VERSION}-shell`;
 const ASSETS = `${VERSION}-assets`;
 const OFFLINE_URL = "/";
@@ -41,8 +41,8 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(request.url);
 
-  // Never cache server functions or API traffic (live match data must stay fresh).
-  if (url.pathname.startsWith("/_serverFn") || url.pathname.startsWith("/api/")) return;
+  // OAuth redirects and account/API traffic must always reach the network.
+  if (url.pathname.startsWith("/~oauth") || url.pathname.startsWith("/_serverFn") || url.pathname.startsWith("/api/")) return;
 
   if (request.mode === "navigate") {
     event.respondWith(

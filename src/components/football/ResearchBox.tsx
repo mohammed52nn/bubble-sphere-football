@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { RefreshCw, Search, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 import { useSoundEnabled } from "@/hooks/useSoundEnabled";
+import { AccountMenu } from "@/components/auth/AccountMenu";
 import { playSound } from "@/lib/football/sound";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +35,7 @@ export function ResearchBox({
             فقاعات كرة القدم
           </h1>
           <div className="flex items-center gap-2">
+            <AccountMenu />
             <button
               type="button"
               onClick={() => sound.setOn(!sound.on)}

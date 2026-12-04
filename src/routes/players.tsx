@@ -5,6 +5,8 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { ExternalLink, Search, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { StadiumBackground } from "@/components/football/StadiumBackground";
+import { AccountMenu } from "@/components/auth/AccountMenu";
+import { FavoriteButton } from "@/components/football/FavoriteButton";
 import { PlayerProfileOverlay } from "@/components/football/PlayerProfileOverlay";
 import { verifyPlayerClub } from "@/lib/club.functions";
 import { getPlayerProfile } from "@/lib/football.functions";
@@ -133,6 +135,7 @@ function PlayersPage() {
             <Link to="/" className="glass-panel rounded-full px-4 py-2 text-sm text-foreground">
               الفقاعات
             </Link>
+            <AccountMenu />
           </div>
         </header>
 
@@ -175,7 +178,8 @@ function PlayerCard({ name, latin, check, loading, onOpen }: {
   const evidence = check && check.status !== "unavailable" ? (check.evidence ?? []) : [];
   return (
     <article className="glass-card h-full px-4 py-4">
-      <button type="button" onClick={onOpen} className="block w-full text-start focus-visible:outline-none">
+      <div className="flex items-start gap-2">
+      <button type="button" onClick={onOpen} className="block min-w-0 flex-1 text-start focus-visible:outline-none">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="font-display truncate text-base font-semibold text-foreground">{name}</h2>
           <span className="truncate text-[11px] text-muted-foreground" style={{ direction: "ltr" }}>{latin}</span>
@@ -189,6 +193,8 @@ function PlayerCard({ name, latin, check, loading, onOpen }: {
           {ok && <><span aria-hidden>·</span><span>{relativeTime(ok.verifiedAt)}</span></>}
         </p>
       </button>
+      <FavoriteButton seed={seedOf({ displayName: name, latinName: latin, club: null })} />
+      </div>
       {evidence.length > 0 && (
         <ul className="mt-3 space-y-1.5 border-t border-border/60 pt-2">
           {evidence.slice(0, 3).map((e) => (
