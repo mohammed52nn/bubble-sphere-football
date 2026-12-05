@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Heart, Pin, PinOff } from "lucide-react";
+import { Heart, Pin, PinOff, Share2 } from "lucide-react";
 import type { PlayerSeed } from "@/lib/football/types";
 import { cn } from "@/lib/utils";
 
@@ -10,13 +10,14 @@ interface Props {
   favorite: boolean;
   onTogglePin: () => void;
   onToggleFavorite: () => void;
+  onShare: () => void;
   onClose: () => void;
 }
 
 const WIDTH = 224;
 
 /** Small glass menu that appears over a bubble after a long press. */
-export function BubbleMenu({ seed, origin, pinned, favorite, onTogglePin, onToggleFavorite, onClose }: Props) {
+export function BubbleMenu({ seed, origin, pinned, favorite, onTogglePin, onToggleFavorite, onShare, onClose }: Props) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -52,6 +53,14 @@ export function BubbleMenu({ seed, origin, pinned, favorite, onTogglePin, onTogg
           label={favorite ? "إزالة من المفضّلة" : "إضافة إلى المفضّلة"}
           onClick={() => {
             onToggleFavorite();
+            onClose();
+          }}
+        />
+        <MenuItem
+          icon={<Share2 className="h-4 w-4" aria-hidden />}
+          label="مشاركة اللاعب"
+          onClick={() => {
+            onShare();
             onClose();
           }}
         />

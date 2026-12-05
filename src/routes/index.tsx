@@ -15,6 +15,7 @@ import { discoverPlayers, getPlayerProfile } from "@/lib/football.functions";
 import type { PlayerSeed } from "@/lib/football/types";
 import { HOME_SIZE } from "@/lib/football/home-pool";
 import { rememberPlayers } from "@/lib/football/seen-players";
+import { parseShareParams, seedFromShare, sharePlayer } from "@/lib/football/share";
 import { readPins, togglePin, writePins } from "@/lib/football/pinned";
 
 
@@ -23,6 +24,7 @@ const DESCRIPTION =
   "اكتشف لاعبي كرة القدم عبر فقاعات تفاعلية: ابحث باسم لاعب أو نادٍ أو دوري، وافتح ملفات عربية بالمسيرة والإنجازات والنادي الحالي وأحدث الأخبار بمصادرها.";
 
 export const Route = createFileRoute("/")({
+  validateSearch: (search: Record<string, unknown>) => parseShareParams(search),
   head: () => ({
     meta: [
       { title: TITLE },
@@ -48,6 +50,14 @@ function Index() {
   const openPlayer = useCallback((seed: PlayerSeed, from?: { x: number; y: number }) => {
     setOrigin(from ?? null);
     setActive(seed);
+  }, []);
+  // A shared link (?p=name) opens that player's profile straight away.
+  const shared = Route.useSearch();
+  useEffect(() => {
+    const seed = seedFromShare(shared);
+    if (seed) openPlayer(seed);
+    // only on first load of the link
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [refreshCount, setRefreshCount] = useState(0);
   // Same number of bubbles on every device: 9 players + 1 goalkeeper + 1 coach.
@@ -200,7 +210,7 @@ function Index() {
 
 
       <p className="text-center text-[11px] text-muted-foreground">
-        اضغط على أي فقاعة لعرض ملف اللاعب — واضغط مطوّلًا للتثبيت أو الإضافة إلى المفضّلة.
+        اضغط على أي فقاعة لعرض ملف اللاعب — واضغط مطوّلًا للتثبيت أو المفضّلة أو المشاركة.
       </p>
       {menu && (
         <BubbleMenu
@@ -210,6 +220,12 @@ function Index() {
           favorite={favorites.isFavorite(menu.seed)}
           onTogglePin={() => pinToggle(menu.seed)}
           onToggleFavorite={() => favorites.toggle(menu.seed)}
+          onShare={() => {
+            void sharePlayer(menu.seed).then((result) => {
+              if (result === "copied") toast.success("تم نسخ رابط اللاعب.");
+              if (result === "unsupported") toast.error("المشاركة غير مدعومة على هذا الجهاز.");
+            });
+          }}
           onClose={closeMenu}
         />
       )}
