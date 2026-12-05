@@ -289,9 +289,18 @@
     oklch(1 0 0 / 5%) 55%,
     transparent 100%
   );
-  animation: bubble-glint var(--glint-duration, 14s) ease-in-out infinite alternate;
-  animation-delay: var(--float-delay, 0s);
-  will-change: transform;
+}
+
+/*
+ * The glow only sways on desktop. Moving a layer inside a round, clipped bubble forces the phone's GPU
+ * to re-mask all 11 bubbles on every frame, which is what made scrolling stutter.
+ */
+@media (hover: hover) and (pointer: fine) {
+  .bubble-glint {
+    animation: bubble-glint var(--glint-duration, 14s) ease-in-out infinite alternate;
+    animation-delay: var(--float-delay, 0s);
+    will-change: transform;
+  }
 }
 
 /* Soft shadow below a suspended bubble. */
@@ -640,6 +649,26 @@ html.fb-lite .light-beam {
 }
 html.fb-lite .bubble-glint {
   animation: none;
+}
+
+/*
+ * Touch screens: the background stays still and the glass blur is lighter. A moving background makes
+ * every glass panel above it re-blur on every frame, and the heavy blur is costly on phones.
+ */
+@media (pointer: coarse) {
+  :root {
+    --lg-blur: 12px;
+    --lg-saturate: 140%;
+  }
+  .animate-drift-bg,
+  .light-beam,
+  .fog-layer {
+    animation: none;
+    will-change: auto;
+  }
+  .particle {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
