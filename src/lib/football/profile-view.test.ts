@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { classifyAchievement, clubBars, formatPartialDate, groupAchievements, quickStats, stepDetails, yearsLabel } from "./profile-view";
 

@@ -19,3 +19,4 @@
 - Profile club aura colours and archetype badges come from a fixed client-side table (`club-aura.ts`), never from AI — instant and free.
 - Capture favorite add/remove intent before optimistic updates, scope reads and writes to the account, and serialize pending favorite changes — optimistic hearts must never reverse the database operation.
 - Keep one shared auth-state subscriber in AuthSessionProvider and invalidate router state only on identity transitions — protected favorites must follow sign-in and sign-out without token-refresh churn.
+- Include only Bun's test API declarations in the app typecheck, not Bun runtime globals — production fetch types must stay browser/Worker-compatible while tests remain checked.

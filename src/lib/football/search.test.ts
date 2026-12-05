@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { afterEach, expect, mock, test } from "bun:test";
 import { cacheDrop } from "./cache.server";
 import { classifyQuery, cleanLabel, foldName, pickPrimary, rosterMatches, shuffled, spellingVariants } from "./query-classify";

@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { afterEach, expect, test } from "bun:test";
 import { cacheDrop, cacheGet, cacheSet, cacheSize } from "./cache.server";
 import { sameClub, verifyCurrentClub, type ClubSourceProvider, type Query } from "./club-verify.server";
@@ -10,9 +9,9 @@ test("trimming the cache keeps last-good fallbacks and drops older regular entri
   for (let i = 0; i < 1600; i++) cacheSet(`regular:${i}`, i, 60_000);
   expect(cacheSize()).toBeLessThan(1600);
   expect(cacheSize()).toBeGreaterThan(900); // never wiped wholesale
-  expect(cacheGet("engine-last:messi")).toBe("fallback");
-  expect(cacheGet("regular:1599")).toBe(1599); // newest survives
-  expect(cacheGet("regular:0")).toBeNull(); // oldest dropped
+  expect(cacheGet<string>("engine-last:messi")).toBe("fallback");
+  expect(cacheGet<number>("regular:1599")).toBe(1599); // newest survives
+  expect(cacheGet<number>("regular:0")).toBeNull(); // oldest dropped
 });
 
 test("club matching: same club in different spellings", () => {

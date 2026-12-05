@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { archetypeFor, clubAura, DEFAULT_AURA } from "./club-aura";
 

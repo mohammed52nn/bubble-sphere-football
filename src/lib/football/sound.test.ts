@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { beforeEach, expect, spyOn, test } from "bun:test";
 import { isSoundOn, playSound, setSoundOn } from "./sound";
 

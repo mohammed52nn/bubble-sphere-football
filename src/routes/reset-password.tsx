@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
+import { useAuthSession } from "@/hooks/useAuthSession";
 
 const TITLE = "استعادة كلمة السر — فقاعات كرة القدم";
 const DESCRIPTION = "اطلب رابط استعادة كلمة السر أو اختر كلمة سر جديدة لحسابك في فقاعات كرة القدم.";
@@ -26,6 +27,7 @@ export const Route = createFileRoute("/reset-password")({
 
 function ResetPasswordPage() {
   const navigate = useNavigate();
+  const { passwordRecovery } = useAuthSession();
   const [recovery, setRecovery] = useState<boolean | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -37,6 +39,7 @@ function ResetPasswordPage() {
     const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
     setRecovery(hash.get("type") === "recovery");
   }, []);
+  const recovering = recovery === true || passwordRecovery;
 
   const requestReset = async (event: FormEvent) => {
     event.preventDefault();
@@ -76,11 +79,11 @@ function ResetPasswordPage() {
       <StadiumBackground />
       <section className="glass-card relative w-full max-w-md px-5 py-6 sm:px-7">
         <h1 className="font-display text-center text-2xl font-semibold text-foreground">
-          {recovery ? "كلمة سر جديدة" : "استعادة كلمة السر"}
+          {recovering ? "كلمة سر جديدة" : "استعادة كلمة السر"}
         </h1>
         {recovery === null ? (
           <p className="py-12 text-center text-sm text-muted-foreground">جارٍ التحقق من الرابط…</p>
-        ) : recovery ? (
+        ) : recovering ? (
           <form onSubmit={updatePassword} className="mt-6 space-y-4">
             <div className="space-y-2">
               <Label htmlFor="new-password">كلمة السر الجديدة</Label>

@@ -1,4 +1,3 @@
-/// <reference types="bun" />
 import { expect, test } from "bun:test";
 import { classifyQuery } from "./query-classify";
 import { transferProof } from "./transfer-rules";
