@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { BubbleLayout } from "@/components/football/PlayerBubble";
 import { seededRandom } from "@/lib/football/format";
+import { mergePinned } from "@/lib/football/pinned";
 import type { PlayerSeed } from "@/lib/football/types";
 
 export interface Bubble {
@@ -49,8 +50,12 @@ export function useBubbleField(options: {
   capacity: number;
   paused: boolean;
   onNeedSeeds?: () => Promise<PlayerSeed[]>;
+  /** Pinned players: always kept in the field and never chosen for replacement. */
+  getPinned?: () => PlayerSeed[];
 }) {
-  const { capacity, paused, onNeedSeeds } = options;
+  const { capacity, paused, onNeedSeeds, getPinned } = options;
+  const getPinnedRef = useRef(getPinned);
+  getPinnedRef.current = getPinned;
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
   const pool = useRef<PlayerSeed[]>([]);
   const used = useRef<Set<string>>(new Set());
@@ -77,9 +82,10 @@ export function useBubbleField(options: {
     (seeds: PlayerSeed[]) => {
       timers.current.forEach((id) => window.clearTimeout(id));
       timers.current = [];
-      used.current = new Set(seeds.map((seed) => seed.id));
-      const visible = seeds.slice(0, capacity);
-      pool.current = seeds.slice(capacity);
+      const pins = getPinnedRef.current?.() ?? [];
+      used.current = new Set([...pins, ...seeds].map((seed) => seed.id));
+      const { visible, pool: reserve } = mergePinned(pins, seeds, capacity);
+      pool.current = reserve;
       setBubbles(
         visible.map((seed, index) => ({
           key: `${seed.id}-0`,
@@ -122,7 +128,8 @@ export function useBubbleField(options: {
   }, [onNeedSeeds]);
 
   const swapOne = useCallback(async () => {
-    const current = bubbles;
+    const pinnedIds = new Set((getPinnedRef.current?.() ?? []).map((p) => p.id));
+    const current = bubbles.filter((b) => !pinnedIds.has(b.seed.id));
     if (current.length === 0) return;
     const target = current[Math.floor(Math.random() * current.length)];
     if (!target) return;

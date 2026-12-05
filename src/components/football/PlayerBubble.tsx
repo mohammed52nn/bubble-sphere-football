@@ -1,5 +1,5 @@
-import { memo, useState } from "react";
-import { Users } from "lucide-react";
+import { memo, useRef, useState } from "react";
+import { Pin, Users } from "lucide-react";
 import type { PlayerSeed } from "@/lib/football/types";
 import { initialsOf, seededRandom } from "@/lib/football/format";
 import { playSound } from "@/lib/football/sound";
@@ -17,10 +17,22 @@ interface Props {
   layout: BubbleLayout;
   phase: "entering" | "live" | "exiting";
   selected?: boolean;
+  pinned?: boolean;
+  /** Long press (or right click): offer pin / favourite. */
+  onMenu?: ((seed: PlayerSeed, origin: { x: number; y: number }) => void) | undefined;
   onOpen: (seed: PlayerSeed, origin?: { x: number; y: number }) => void;
 }
 
-function PlayerBubbleBase({ seed, layout, phase, selected = false, onOpen }: Props) {
+const HOLD_MS = 480;
+const MOVE_TOLERANCE = 10;
+
+function PlayerBubbleBase({ seed, layout, phase, selected = false, pinned = false, onMenu, onOpen }: Props) {
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const held = useRef(false);
+  const cancelHold = () => {
+    if (hold.current) window.clearTimeout(hold.current.timer);
+    hold.current = null;
+  };
   const [imageFailed, setImageFailed] = useState(false);
   const [pressed, setPressed] = useState(false);
   const [sheen, setSheen] = useState(0);
@@ -83,22 +95,66 @@ function PlayerBubbleBase({ seed, layout, phase, selected = false, onOpen }: Pro
         />
         <button
           type="button"
-          onPointerDown={() => {
+          onPointerDown={(event) => {
+            held.current = false;
+            cancelHold();
+            if (onMenu && event.button === 0) {
+              const el = event.currentTarget;
+              const timer = window.setTimeout(() => {
+                hold.current = null;
+                held.current = true;
+                setPressed(false);
+                try {
+                  navigator.vibrate?.(18);
+                } catch {
+                  /* not supported */
+                }
+                const box = el.getBoundingClientRect();
+                onMenu(seed, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+              }, HOLD_MS);
+              hold.current = { timer, x: event.clientX, y: event.clientY };
+            }
             setPressed(true);
             setSheen((value) => value + 1);
             playSound("tap");
           }}
-          onPointerMove={trackPointer}
-          onPointerUp={() => setPressed(false)}
+          onPointerMove={(event) => {
+            trackPointer(event);
+            const start = hold.current;
+            if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > MOVE_TOLERANCE) cancelHold();
+          }}
+          onPointerUp={() => {
+            cancelHold();
+            setPressed(false);
+          }}
+          onPointerCancel={() => {
+            cancelHold();
+            setPressed(false);
+          }}
+          onContextMenu={(event) => {
+            // The phone's own long-press menu would hide ours; right click on desktop opens ours.
+            event.preventDefault();
+            if (onMenu && !held.current) {
+              held.current = true;
+              const box = event.currentTarget.getBoundingClientRect();
+              onMenu(seed, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
+            }
+          }}
           onPointerLeave={(event) => {
+            cancelHold();
             setPressed(false);
             resetPointer(event);
           }}
           onClick={(event) => {
+            if (held.current) {
+              held.current = false;
+              return;
+            }
             const box = event.currentTarget.getBoundingClientRect();
             onOpen(seed, { x: box.left + box.width / 2, y: box.top + box.height / 2 });
           }}
           aria-label={`عرض ملف اللاعب ${seed.displayName}`}
+          style={{ WebkitTouchCallout: "none", WebkitUserSelect: "none", userSelect: "none" }}
           className={cn(
             "bubble-shell group relative block aspect-square w-full overflow-hidden rounded-full transition-[transform,translate,scale,box-shadow] duration-[600ms] ease-[cubic-bezier(0.34,1.56,0.64,1)]",
             "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
@@ -159,6 +215,15 @@ function PlayerBubbleBase({ seed, layout, phase, selected = false, onOpen }: Pro
             </span>
           </span>
 
+          {pinned && (
+            <span
+              aria-label="لاعب مثبَّت"
+              className="glass-chip absolute top-1.5 start-1.5 flex h-5 w-5 items-center justify-center rounded-full"
+            >
+              <Pin className="h-3 w-3 -rotate-45 text-primary" aria-hidden />
+            </span>
+          )}
+
           {seed.hasNews && (
             <span className="animate-soft-pulse absolute top-1.5 end-1.5 rounded-full bg-accent/90 px-1.5 py-[1px] text-[9px] font-semibold text-accent-foreground">
               جديد
@@ -177,6 +242,8 @@ export const PlayerBubble = memo(
     a.seed === b.seed &&
     a.phase === b.phase &&
     a.selected === b.selected &&
+    a.pinned === b.pinned &&
+    a.onMenu === b.onMenu &&
     a.onOpen === b.onOpen &&
     a.layout.left === b.layout.left &&
     a.layout.top === b.layout.top &&
