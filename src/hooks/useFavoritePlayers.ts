@@ -1,10 +1,10 @@
 import { useCallback } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuthSession } from "./useAuthSession";
-import { favoritePlayerKey, favoriteRowFor, type FavoritePlayer } from "@/lib/football/favorites";
+import { favoritePlayerKey, favoriteChangeFor, type FavoriteChange, type FavoritePlayer } from "@/lib/football/favorites";
 import type { PlayerSeed } from "@/lib/football/types";
 
 export function useFavoritePlayers() {
@@ -13,6 +13,7 @@ export function useFavoritePlayers() {
   const navigate = useNavigate();
   const href = useLocation({ select: (location) => location.href });
   const queryKey = ["favorites", user?.id ?? "anonymous"] as const;
+  const pendingWrites = useIsMutating({ mutationKey: queryKey });
 
   const query = useQuery({
     queryKey,
@@ -23,6 +24,7 @@ export function useFavoritePlayers() {
       const { data, error } = await supabase
         .from("favorite_players")
         .select("*")
+        .eq("user_id", user.id)
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data;
@@ -30,34 +32,30 @@ export function useFavoritePlayers() {
   });
 
   const mutation = useMutation({
-    mutationFn: async (seed: PlayerSeed) => {
+    mutationKey: queryKey,
+    mutationFn: async (change: FavoriteChange) => {
       if (!user) throw new Error("Sign-in required");
-      const key = favoritePlayerKey(seed.latinName);
-      const current = queryClient.getQueryData<FavoritePlayer[]>(queryKey) ?? [];
-      const existing = current.find((row) => row.player_key === key);
-      if (existing) {
+      if (change.kind === "remove") {
         const { error } = await supabase
           .from("favorite_players")
           .delete()
-          .eq("id", existing.id)
-          .eq("user_id", user.id);
+          .eq("id", change.id)
+          .eq("user_id", change.userId);
         if (error) throw error;
         return;
       }
-      const { error } = await supabase.from("favorite_players").insert(favoriteRowFor(seed, user.id));
+      const { error } = await supabase.from("favorite_players").insert(change.row);
       if (error) throw error;
     },
-    onMutate: async (seed) => {
+    onMutate: async (change) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<FavoritePlayer[]>(queryKey);
-      const key = favoritePlayerKey(seed.latinName);
-      const existing = previous?.find((row) => row.player_key === key);
       queryClient.setQueryData<FavoritePlayer[]>(queryKey, (old = []) => {
-        if (existing) return old.filter((row) => row.id !== existing.id);
+        if (change.kind === "remove") return old.filter((row) => row.id !== change.id);
         if (!user) return old;
-        const row = favoriteRowFor(seed, user.id);
+        const row = change.row;
         const optimistic: FavoritePlayer = {
-          id: `pending-${key}`,
+          id: `pending-${row.player_key}`,
           user_id: row.user_id,
           player_key: row.player_key,
           latin_name: row.latin_name,
@@ -68,10 +66,10 @@ export function useFavoritePlayers() {
         };
         return [optimistic, ...old];
       });
-      return { previous, removed: !!existing };
+      return { previous, removed: change.kind === "remove" };
     },
     onError: (_error, _seed, context) => {
-      queryClient.setQueryData(queryKey, context?.previous);
+      queryClient.setQueryData(queryKey, context?.previous ?? []);
       toast.error("تعذّر تحديث المفضّلة. حاول مرة أخرى.");
     },
     onSuccess: (_data, _seed, context) => {
@@ -91,8 +89,10 @@ export function useFavoritePlayers() {
       void navigate({ to: "/auth", search: { redirect: href } });
       return;
     }
-    mutation.mutate(seed);
-  }, [href, mutation, navigate, user]);
+    if (queryClient.isMutating({ mutationKey: queryKey }) > 0 || !query.isSuccess) return;
+    const current = queryClient.getQueryData<FavoritePlayer[]>(queryKey) ?? [];
+    mutation.mutate(favoriteChangeFor(seed, user.id, current));
+  }, [href, mutation, navigate, user, queryClient, queryKey, query.isSuccess]);
 
   return {
     favorites: query.data ?? [],
@@ -100,7 +100,7 @@ export function useFavoritePlayers() {
     failed: query.isError,
     isFavorite,
     toggle,
-    pending: mutation.isPending,
+    pending: pendingWrites > 0 || (!!user && !query.isSuccess),
     refetch: query.refetch,
   };
 }

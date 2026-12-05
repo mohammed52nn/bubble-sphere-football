@@ -17,3 +17,5 @@
 - Refresh mutations write the returned profile directly to the shared query cache; this avoids a second request and makes fresh fields immediately visible.
 - All Wikipedia/Wikidata requests go through `wiki-fetch.server.ts` (descriptive User-Agent, capped parallelism, retry on 429/5xx); search keeps a 7-day last-good answer — open-data rate limits must never empty search or profiles.
 - Profile club aura colours and archetype badges come from a fixed client-side table (`club-aura.ts`), never from AI — instant and free.
+- Capture favorite add/remove intent before optimistic updates, scope reads and writes to the account, and serialize pending favorite changes — optimistic hearts must never reverse the database operation.
+- Keep one shared auth-state subscriber in AuthSessionProvider and invalidate router state only on identity transitions — protected favorites must follow sign-in and sign-out without token-refresh churn.

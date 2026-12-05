@@ -4,6 +4,19 @@ import type { PlayerSeed } from "./types";
 export type FavoritePlayer = Database["public"]["Tables"]["favorite_players"]["Row"];
 export type FavoritePlayerInsert = Database["public"]["Tables"]["favorite_players"]["Insert"];
 
+export type FavoriteChange =
+  | { kind: "add"; row: FavoritePlayerInsert }
+  | { kind: "remove"; id: string; userId: string; playerKey: string };
+
+/** Capture the intended write before the optimistic cache update runs. */
+export function favoriteChangeFor(seed: PlayerSeed, userId: string, favorites: FavoritePlayer[]): FavoriteChange {
+  const row = favoriteRowFor(seed, userId);
+  const existing = favorites.find((favorite) => favorite.user_id === userId && favorite.player_key === row.player_key);
+  return existing
+    ? { kind: "remove", id: existing.id, userId, playerKey: row.player_key }
+    : { kind: "add", row };
+}
+
 /** One stable identity across bubbles, search results, and the players hall. */
 export function favoritePlayerKey(latinName: string): string {
   return latinName.trim().toLocaleLowerCase("en").replace(/\s+/g, " ");
