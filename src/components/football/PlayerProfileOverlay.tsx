@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { sharePlayer } from "@/lib/football/share";
 import { ExternalLink, Globe, Pause, Play, RotateCw, Share2, ShieldCheck, Users, X } from "lucide-react";
 import { toast } from "sonner";
 
@@ -141,25 +142,10 @@ export function PlayerProfileOverlay({
   };
 
   const handleShare = useCallback(async () => {
-    if (typeof navigator === "undefined") return;
-    const nav: Navigator = navigator;
-    const text = `${name} — فقاعات كرة القدم`;
-    const url = typeof window === "undefined" ? "" : window.location.href;
-    try {
-      if (typeof nav.share === "function") {
-        await nav.share({ title: text, text, url });
-        return;
-      }
-      if (nav.clipboard) {
-        await nav.clipboard.writeText(`${text}\n${url}`);
-        toast.success("تم نسخ الرابط.");
-        return;
-      }
-      toast.error("المشاركة غير مدعومة على هذا الجهاز.");
-    } catch {
-      /* المستخدم ألغى المشاركة — لا شيء لفعله */
-    }
-  }, [name]);
+    const result = await sharePlayer({ latinName: seed.latinName, displayName: name, qid: seed.qid ?? null });
+    if (result === "copied") toast.success("تم نسخ رابط اللاعب.");
+    if (result === "unsupported") toast.error("المشاركة غير مدعومة على هذا الجهاز.");
+  }, [name, seed.latinName, seed.qid]);
 
 
 
