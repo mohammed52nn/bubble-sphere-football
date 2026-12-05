@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { WifiOff } from "lucide-react";
 
 import { useSmartProgress, useStageLabel } from "@/hooks/useSmartProgress";
@@ -24,6 +25,19 @@ export function SmartLoaderScreen({ active, done, offline, failed, onRetry }: Bo
   const progress = useSmartProgress(active, done);
   const stage = useStageLabel(active && !offline && !failed, STAGES);
   const problem = offline || failed;
+
+  // Once the fade-out has finished, remove the screen completely. Left in place (invisible), it kept a
+  // full-screen blur layer and endless pulse animations running above the whole app.
+  const [gone, setGone] = useState(false);
+  useEffect(() => {
+    if (!done) {
+      setGone(false);
+      return;
+    }
+    const id = window.setTimeout(() => setGone(true), 650);
+    return () => window.clearTimeout(id);
+  }, [done]);
+  if (gone) return null;
 
   return (
     <div
