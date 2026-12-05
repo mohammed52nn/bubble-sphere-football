@@ -11,11 +11,13 @@ interface Props {
   loading: boolean;
   failed: boolean;
   activeId?: string | null;
+  pinnedIds?: Set<string>;
+  onMenu?: ((seed: PlayerSeed, origin: { x: number; y: number }) => void) | undefined;
   onOpen: (seed: PlayerSeed, origin?: { x: number; y: number }) => void;
   onRetry: () => void;
 }
 
-export function BubbleField({ bubbles, layouts, loading, failed, activeId = null, onOpen, onRetry }: Props) {
+export function BubbleField({ bubbles, layouts, loading, failed, activeId = null, pinnedIds, onMenu, onOpen, onRetry }: Props) {
   if (loading && bubbles.length === 0) {
     return (
       <div className="flex min-h-[62vh] items-center justify-center">
@@ -61,6 +63,8 @@ export function BubbleField({ bubbles, layouts, loading, failed, activeId = null
             layout={layout}
             phase={bubble.phase}
             selected={activeId === bubble.seed.id}
+            pinned={pinnedIds?.has(bubble.seed.id) ?? false}
+            onMenu={onMenu}
             onOpen={onOpen}
           />
         );

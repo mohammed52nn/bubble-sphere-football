@@ -1,18 +1,21 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { StadiumBackground } from "@/components/football/StadiumBackground";
 import { ResearchBox } from "@/components/football/ResearchBox";
 import { BubbleField } from "@/components/football/BubbleField";
+import { BubbleMenu } from "@/components/football/BubbleMenu";
 import { PlayerProfileOverlay } from "@/components/football/PlayerProfileOverlay";
 import { SmartLoaderInline, SmartLoaderScreen } from "@/components/football/SmartLoader";
 import { useBubbleField } from "@/hooks/useBubbleField";
+import { useFavoritePlayers } from "@/hooks/useFavoritePlayers";
 import { useOnline } from "@/hooks/useSmartProgress";
 import { discoverPlayers, getPlayerProfile } from "@/lib/football.functions";
 import type { PlayerSeed } from "@/lib/football/types";
 import { HOME_SIZE } from "@/lib/football/home-pool";
 import { rememberPlayers } from "@/lib/football/seen-players";
+import { readPins, togglePin, writePins } from "@/lib/football/pinned";
 
 
 const TITLE = "فقاعات كرة القدم — اكتشف اللاعبين";
@@ -57,14 +60,40 @@ function Index() {
     retry: 0,
   });
 
-  const paused = active !== null || typing;
+  // Pinned players (per device): they stay in the field and are never swapped out.
+  const [pins, setPins] = useState<PlayerSeed[]>([]);
+  const pinsRef = useRef<PlayerSeed[]>([]);
+  const getPinned = useCallback(() => {
+    if (pinsRef.current.length === 0) pinsRef.current = readPins();
+    return pinsRef.current;
+  }, []);
+  useEffect(() => setPins(getPinned()), [getPinned]);
+  const pinnedIds = useMemo(() => new Set(pins.map((p) => p.id)), [pins]);
+
+  const favorites = useFavoritePlayers();
+  const [menu, setMenu] = useState<{ seed: PlayerSeed; origin: { x: number; y: number } } | null>(null);
+  const openMenu = useCallback((seed: PlayerSeed, from: { x: number; y: number }) => setMenu({ seed, origin: from }), []);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const pinToggle = (seed: PlayerSeed) => {
+    const result = togglePin(pinsRef.current, seed);
+    if (result.changed === "full") {
+      toast.error("وصلت إلى الحد الأقصى من اللاعبين المثبَّتين. ألغِ تثبيت أحدهم أولًا.");
+      return;
+    }
+    pinsRef.current = result.pins;
+    writePins(result.pins);
+    setPins(result.pins);
+    toast.success(result.changed === "pinned" ? "تم تثبيت اللاعب في الفقاعات." : "تم إلغاء تثبيت اللاعب.");
+  };
+
+  const paused = active !== null || typing || menu !== null;
 
   const needSeeds = useCallback(async () => {
     const result = await discoverPlayers({ data: { query: query || null, exclude: [] } });
     return result.players;
   }, [query]);
 
-  const field = useBubbleField({ capacity, paused, onNeedSeeds: needSeeds });
+  const field = useBubbleField({ capacity, paused, onNeedSeeds: needSeeds, getPinned });
   const { reset } = field;
 
   const players = discovery.data?.players;
@@ -163,14 +192,27 @@ function Index() {
         loading={!bootDone || (field.bubbles.length === 0 && discovery.isFetching)}
         failed={discovery.isError}
         activeId={active?.id ?? null}
+        pinnedIds={pinnedIds}
+        onMenu={openMenu}
         onOpen={openPlayer}
         onRetry={() => void discovery.refetch()}
       />
 
 
       <p className="text-center text-[11px] text-muted-foreground">
-        اضغط على أي فقاعة لعرض ملف اللاعب — لن تتغير الفقاعات أثناء القراءة.
+        اضغط على أي فقاعة لعرض ملف اللاعب — واضغط مطوّلًا للتثبيت أو الإضافة إلى المفضّلة.
       </p>
+      {menu && (
+        <BubbleMenu
+          seed={menu.seed}
+          origin={menu.origin}
+          pinned={pinnedIds.has(menu.seed.id)}
+          favorite={favorites.isFavorite(menu.seed)}
+          onTogglePin={() => pinToggle(menu.seed)}
+          onToggleFavorite={() => favorites.toggle(menu.seed)}
+          onClose={closeMenu}
+        />
+      )}
 
       <section className="glass-card relative mx-auto mt-6 mb-[max(1rem,env(safe-area-inset-bottom))] max-w-xl px-5 py-5 text-sm leading-relaxed text-muted-foreground">
         <h2 className="mb-2 text-base font-semibold text-foreground">كيف تكتشف اللاعبين؟</h2>
