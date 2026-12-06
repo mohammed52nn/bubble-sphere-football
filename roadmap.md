@@ -1,4 +1,7 @@
 # Completion roadmap
+- [ ] Add economical AI fallback only after free search cannot answer, with validated identities and cached requests.
+- [ ] Add source-grounded optional profile summaries without altering live club verification or known facts.
+- [ ] Test free/AI/failure paths and verify real searches without redesign.
 - [x] Connect AI-free player, club, league and nationality search.
 - [x] Fill profiles from Arabic Wikipedia, Wikidata and the existing pack; preserve last good data.
 - [x] Expand fresh news searches and replace AI club extraction with conservative evidence rules.

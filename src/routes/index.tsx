@@ -108,7 +108,7 @@ function Index() {
 
   const players = discovery.data?.players;
   useEffect(() => {
-    if (players && players.length > 0) {
+    if (players) {
       reset(players);
       rememberPlayers(players);
     }
@@ -188,6 +188,7 @@ function Index() {
         value={query}
         busy={discovery.isFetching}
         interpretation={interpretation}
+        sources={discovery.data?.researchSources ?? []}
         onSubmit={(next) => setQuery(next)}
         onClear={() => setQuery("")}
         onShuffle={() => setRefreshCount((count) => count + 1)}

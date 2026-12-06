@@ -9,6 +9,8 @@ import { deriveStatus, yearsBetween } from "./player-status";
 import { fetchArticles } from "./news.server";
 import { resolvePortrait } from "./wikipedia.server";
 import type { CareerStep, DiscoveryResult, NewsItem, PlayerProfile, PlayerSeed } from "./types";
+import { aiFallbackSearch, aiProfileSummary } from "./ai-fallback.server";
+import { needsProfileSummary, tieredSearch } from "./tiered-research.server";
 
 
 
@@ -129,7 +131,16 @@ async function homeSeeds(exclude: string[]): Promise<DiscoveryResult> {
 
 export async function discover(query: string | null, exclude: string[]): Promise<DiscoveryResult> {
   if (!query?.trim()) return homeSeeds(exclude);
-  const result = await engineSearch(query).catch(() => null);
+  // Known roster names survive upstream outages without spending AI credits.
+  const result = await tieredSearch(query, {
+    free: async text => {
+      const answer = await engineSearch(text).catch(() => null);
+      if (answer?.hits.length) return answer;
+      const matches = rosterMatches(ROSTER, text);
+      return matches.length ? { hits: matches.map(p => ({ ...p, club: null })), interpretation: "عرضنا اللاعبين المطابقين للاسم." } : null;
+    },
+    ai: aiFallbackSearch,
+  });
   if (result?.hits.length) {
     const skip = new Set(exclude);
     const fresh = result.hits.filter(p => !skip.has(seedId(p.latinName, p.qid)));
@@ -139,7 +150,7 @@ export async function discover(query: string | null, exclude: string[]): Promise
       const t = p.qid ? titles[p.qid] : undefined;
       return enrich(t ? { ...p, ...(t.ar ? { wikiAr: t.ar } : {}), ...(t.en ? { wikiEn: t.en } : {}) } : p);
     }));
-    return { players: seeds.filter((p): p is PlayerSeed => p !== null), interpretation: result.interpretation, degraded: false };
+    return { players: seeds.filter((p): p is PlayerSeed => p !== null), interpretation: result.interpretation, degraded: false, ...(result.researchSources ? { researchSources: result.researchSources } : {}) };
   }
   const fallback = await rosterFallback(query, exclude);
   return { ...fallback, interpretation: fallback.players.length ? "عرضنا اللاعبين المطابقين للاسم." : "لم نجد نتيجة مؤكدة لهذا البحث الآن؛ جرّب الاسم الكامل أو أعد المحاولة." };
@@ -215,6 +226,12 @@ export async function profileFor(args: {
 
     if (portrait?.pageUrl) sources.push({ label: "ويكيبيديا", url: portrait.pageUrl });
 
+    const existingBio = clean(ai["bio"]) ?? portrait?.bio ?? null;
+    const extraBio = needsProfileSummary(!!pack, existingBio, !!facts && !!(facts.nationality || facts.position || facts.career.length))
+      ? await aiProfileSummary(seedId(args.latinName, args.qid), {
+          name: args.displayName, birthDate, nationality: facts?.nationality,
+          position: facts?.position, career: careerSteps,
+        }) : null;
     const result: PlayerProfile = {
       id: seedId(args.latinName, args.qid),
       ...(args.role ? { role: args.role } : {}),
@@ -238,7 +255,7 @@ export async function profileFor(args: {
       marketValue: clean(ai["marketValue"]),
       rating: clean(ai["rating"]),
       // Arabic AI bio first; the Wikipedia summary is a fallback (may be English).
-      bio: clean(ai["bio"]) ?? portrait?.bio ?? null,
+      bio: existingBio ?? extraBio,
       career: Array.isArray(ai["career"])
         ? (ai["career"] as CareerStep[])
             .map((step) => ({

@@ -9,6 +9,7 @@ interface Props {
   value: string;
   busy: boolean;
   interpretation: string | null;
+  sources?: { label: string; url: string }[];
   onSubmit: (query: string) => void;
   onClear: () => void;
   onShuffle: () => void;
@@ -19,6 +20,7 @@ export function ResearchBox({
   value,
   busy,
   interpretation,
+  sources,
   onSubmit,
   onClear,
   onShuffle,
@@ -109,6 +111,15 @@ export function ResearchBox({
             <Sparkles className="mt-[2px] h-3.5 w-3.5 shrink-0 text-accent/90" aria-hidden />
             <span>{interpretation}</span>
           </p>
+        )}
+        {sources && sources.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 px-2 text-[11px] text-primary">
+            {sources.map(source => (
+              <a key={source.url} href={source.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
+                {source.label}
+              </a>
+            ))}
+          </div>
         )}
       </div>
     </div>

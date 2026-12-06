@@ -18,6 +18,7 @@ export interface EngineHit {
 export interface EngineResult {
   hits: EngineHit[];
   interpretation: string;
+  researchSources?: { label: string; url: string }[];
 }
 
 async function getJson(url: string, timeout = 15000): Promise<any> {
@@ -134,6 +135,10 @@ async function lookupEntities(text: string): Promise<Entity[]> {
     9000,
   );
   const ids: string[] = (search.search ?? []).map((s: { id: string }) => s.id).filter((id: string) => /^Q\d+$/.test(id));
+  return entitiesByIds(ids, text);
+}
+
+async function entitiesByIds(ids: string[], text: string): Promise<Entity[]> {
   if (!ids.length) return [];
   const rows = await sparql(`SELECT ?p ?en ?ar ?kind ?club ?clubAr ?since ?links ?arT ?enT WHERE {
     VALUES ?p { ${ids.map((i) => `wd:${i}`).join(" ")} }
@@ -299,6 +304,20 @@ export interface HomeIdentity {
   wikiAr: string | null;
   wikiEn: string | null;
   club: string | null;
+}
+
+/** Resolve the exact cited Wikipedia page, never the most famous namesake. */
+export async function resolveCitedPlayer(title: string, language: "ar" | "en"): Promise<EngineHit | null> {
+  const data = await getJson(`https://${language}.wikipedia.org/w/api.php?action=query&prop=pageprops&ppprop=wikibase_item&redirects=1&format=json&formatversion=2&titles=${encodeURIComponent(title)}`);
+  const qid: unknown = data.query?.pages?.[0]?.pageprops?.wikibase_item;
+  if (typeof qid !== "string" || !/^Q\d+$/.test(qid)) return null;
+  const person = (await entitiesByIds([qid], title)).find(e => e.kind === "player");
+  if (!person) return null;
+  return {
+    latinName: person.en, displayName: person.ar ?? person.en, club: person.clubAr, qid,
+    ...(person.wikiAr ? { wikiAr: person.wikiAr } : {}),
+    ...(person.wikiEn ? { wikiEn: person.wikiEn } : {}),
+  };
 }
 
 /**

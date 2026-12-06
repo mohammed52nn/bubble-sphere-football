@@ -17,12 +17,13 @@ async function slot<T>(work: () => Promise<T>): Promise<T> {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function wikiFetch(url: string, init: { timeout?: number; accept?: string } = {}): Promise<Response> {
+export async function wikiFetch(url: string, init: { timeout?: number; accept?: string; redirect?: RequestRedirect } = {}): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     const res = await slot(() =>
       fetch(url, {
         headers: { "User-Agent": UA, "Api-User-Agent": UA, Accept: init.accept ?? "application/json" },
         signal: AbortSignal.timeout(init.timeout ?? 9000),
+        redirect: init.redirect ?? "follow",
       }),
     );
     if ((res.status !== 429 && res.status < 500) || attempt >= 2) return res;

@@ -94,6 +94,7 @@ export interface DiscoveryResult {
   players: PlayerSeed[];
   interpretation: string | null;
   degraded: boolean;
+  researchSources?: { label: string; url: string }[];
 }
 
 export const UNAVAILABLE = "غير متوفر من مصدر موثوق.";

@@ -15,6 +15,7 @@ mock.module("./wikipedia.server", () => ({
 }));
 const realNews = await import("./news.server");
 mock.module("./news.server", () => ({ ...realNews, fetchArticles: async () => [] }));
+mock.module("./ai-fallback.server", () => ({ aiFallbackSearch: async () => null, aiProfileSummary: async () => null }));
 
 const { profileFor } = await import("./research.server");
 const { cacheDrop } = await import("./cache.server");
