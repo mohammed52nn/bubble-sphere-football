@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Heart, Pin, PinOff, Share2 } from "lucide-react";
+import { Heart, Pin, PinOff, Share2, Swords } from "lucide-react";
 import type { PlayerSeed } from "@/lib/football/types";
 import { cn } from "@/lib/utils";
 
@@ -11,13 +11,25 @@ interface Props {
   onTogglePin: () => void;
   onToggleFavorite: () => void;
   onShare: () => void;
+  /** Start a comparison with this player; left out for people who are not players (coaches). */
+  onCompare?: (() => void) | undefined;
   onClose: () => void;
 }
 
 const WIDTH = 224;
 
 /** Small glass menu that appears over a bubble after a long press. */
-export function BubbleMenu({ seed, origin, pinned, favorite, onTogglePin, onToggleFavorite, onShare, onClose }: Props) {
+export function BubbleMenu({
+  seed,
+  origin,
+  pinned,
+  favorite,
+  onTogglePin,
+  onToggleFavorite,
+  onShare,
+  onCompare,
+  onClose,
+}: Props) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -56,6 +68,16 @@ export function BubbleMenu({ seed, origin, pinned, favorite, onTogglePin, onTogg
             onClose();
           }}
         />
+        {onCompare ? (
+          <MenuItem
+            icon={<Swords className="h-4 w-4" aria-hidden />}
+            label="قارن مع لاعب آخر"
+            onClick={() => {
+              onCompare();
+              onClose();
+            }}
+          />
+        ) : null}
         <MenuItem
           icon={<Share2 className="h-4 w-4" aria-hidden />}
           label="مشاركة اللاعب"

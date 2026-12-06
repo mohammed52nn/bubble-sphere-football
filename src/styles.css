@@ -123,6 +123,10 @@
     0 22px 40px -16px oklch(0.08 0.05 258 / 85%), 0 0 0 1px oklch(0.95 0.02 238 / 40%),
     0 0 30px -6px oklch(0.85 0.08 225 / 38%);
   --shadow-ground: oklch(0.06 0.04 260 / 55%);
+
+  /* Player comparison: first player silver-blue, second player warm gold (clear even for colour-blind eyes). */
+  --cmp-a: oklch(0.8 0.12 225);
+  --cmp-b: oklch(0.84 0.12 82);
 }
 
 @layer base {
@@ -823,3 +827,114 @@ html.fb-paused .club-aura, .ticker-paused .ticker-track { animation-play-state: 
 
 html.fb-paused .hero-glow, html.fb-paused .hero-portrait { animation-play-state: paused; }
 html.fb-lite .hero-portrait { animation: none; }
+
+/* ---------- Player comparison ---------- */
+/* Only transform and opacity move, once, on entry. Nothing here loops, so it stays smooth on phones. */
+
+/* Solid page behind the comparison screens (nothing of the home page shows through), with a soft light. */
+@utility cmp-backdrop {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(90% 38% at 50% 22%, color-mix(in oklab, var(--primary) 15%, transparent) 0%, transparent 72%),
+    radial-gradient(60% 34% at 100% 100%, color-mix(in oklab, var(--cmp-a) 9%, transparent) 0%, transparent 70%),
+    radial-gradient(60% 34% at 0% 100%, color-mix(in oklab, var(--cmp-b) 8%, transparent) 0%, transparent 70%);
+}
+
+/* Gradient ring around a portrait (the portrait itself sits inset inside it). */
+@utility cmp-ring-a {
+  background: linear-gradient(150deg, color-mix(in oklab, var(--cmp-a) 95%, white), color-mix(in oklab, var(--cmp-a) 32%, transparent));
+  box-shadow: 0 0 34px -8px color-mix(in oklab, var(--cmp-a) 70%, transparent);
+}
+@utility cmp-ring-b {
+  background: linear-gradient(210deg, color-mix(in oklab, var(--cmp-b) 95%, white), color-mix(in oklab, var(--cmp-b) 32%, transparent));
+  box-shadow: 0 0 34px -8px color-mix(in oklab, var(--cmp-b) 70%, transparent);
+}
+
+/* Bars: the first player's grows to the right from the centre line, the second player's to the left. */
+@utility cmp-bar-a {
+  background: linear-gradient(90deg, color-mix(in oklab, var(--cmp-a) 42%, transparent), var(--cmp-a));
+}
+@utility cmp-bar-b {
+  background: linear-gradient(270deg, color-mix(in oklab, var(--cmp-b) 42%, transparent), var(--cmp-b));
+}
+@utility cmp-text-a {
+  color: var(--cmp-a);
+}
+@utility cmp-text-b {
+  color: var(--cmp-b);
+}
+@utility cmp-dot-a {
+  background: var(--cmp-a);
+  box-shadow: 0 0 10px -1px color-mix(in oklab, var(--cmp-a) 80%, transparent);
+}
+@utility cmp-dot-b {
+  background: var(--cmp-b);
+  box-shadow: 0 0 10px -1px color-mix(in oklab, var(--cmp-b) 80%, transparent);
+}
+
+/* Light of each player's colour behind his side of the face-off. */
+@utility cmp-glow {
+  background:
+    radial-gradient(44% 46% at 77% 34%, color-mix(in oklab, var(--cmp-a) 28%, transparent) 0%, transparent 72%),
+    radial-gradient(44% 46% at 23% 34%, color-mix(in oklab, var(--cmp-b) 24%, transparent) 0%, transparent 72%);
+}
+
+/* The "VS" medallion between the two players. */
+@utility cmp-vs {
+  background:
+    radial-gradient(circle at 32% 24%, oklch(1 0 0 / 34%) 0%, transparent 62%),
+    linear-gradient(160deg, oklch(0.34 0.06 252), oklch(0.2 0.05 258));
+  border: 1px solid oklch(1 0 0 / 38%);
+  box-shadow:
+    0 0 0 4px oklch(0.15 0.04 258 / 55%),
+    0 12px 24px -10px oklch(0.06 0.05 258 / 85%),
+    inset 0 1px 1px oklch(1 0 0 / 40%);
+}
+
+@keyframes cmp-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes cmp-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes cmp-in-a {
+  from {
+    opacity: 0;
+    transform: translate3d(26px, 0, 0);
+  }
+}
+@keyframes cmp-in-b {
+  from {
+    opacity: 0;
+    transform: translate3d(-26px, 0, 0);
+  }
+}
+@keyframes radar-in {
+  from {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+}
+
+/* --i is the row position: each bar starts a little after the previous one. */
+@utility animate-cmp-grow {
+  animation: cmp-grow 0.9s cubic-bezier(0.22, 0.68, 0.24, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 220ms);
+}
+@utility animate-cmp-pop {
+  animation: cmp-pop 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both;
+}
+@utility animate-cmp-in-a {
+  animation: cmp-in-a 0.7s cubic-bezier(0.22, 0.68, 0.24, 1) 0.05s both;
+}
+@utility animate-cmp-in-b {
+  animation: cmp-in-b 0.7s cubic-bezier(0.22, 0.68, 0.24, 1) 0.05s both;
+}
+@utility animate-radar-in {
+  animation: radar-in 0.9s cubic-bezier(0.22, 0.68, 0.24, 1) 0.2s both;
+}

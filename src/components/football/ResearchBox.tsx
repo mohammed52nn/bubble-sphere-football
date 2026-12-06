@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { RefreshCw, Search, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 import { useSoundEnabled } from "@/hooks/useSoundEnabled";
 import { AccountMenu } from "@/components/auth/AccountMenu";
@@ -14,6 +14,8 @@ interface Props {
   onClear: () => void;
   onShuffle: () => void;
   onFocusChange: (focused: boolean) => void;
+  /** Shown directly above the search field (the "compare players" entry). */
+  aboveSearch?: ReactNode | undefined;
 }
 
 export function ResearchBox({
@@ -25,6 +27,7 @@ export function ResearchBox({
   onClear,
   onShuffle,
   onFocusChange,
+  aboveSearch,
 }: Props) {
   const [draft, setDraft] = useState(value);
   const sound = useSoundEnabled();
@@ -64,6 +67,8 @@ export function ResearchBox({
             </button>
           </div>
         </div>
+
+        {aboveSearch ? <div className="pb-2.5">{aboveSearch}</div> : null}
 
         <form
           onSubmit={(event) => {
