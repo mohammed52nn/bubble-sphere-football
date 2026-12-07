@@ -1,4 +1,4 @@
-import { coachClubOf, engineSearch, resolveHomePerson } from "./search-engine.server";
+import { coachClubOf, engineSearch, resolveHomePerson, type EngineResult } from "./search-engine.server";
 import { HOME_POOL, pickHome } from "./home-pool";
 import { rosterMatches, shuffled } from "./query-classify";
 import { ROSTER } from "./roster";
@@ -10,7 +10,8 @@ import { fetchArticles } from "./news.server";
 import { resolvePortrait } from "./wikipedia.server";
 import type { CareerStep, DiscoveryResult, NewsItem, PlayerProfile, PlayerSeed } from "./types";
 import { aiFallbackSearch, aiProfileSummary } from "./ai-fallback.server";
-import { needsProfileSummary, tieredSearch } from "./tiered-research.server";
+import { needsProfileSummary } from "./tiered-research.server";
+import { searchPlayers } from "./name-search.server";
 
 
 
@@ -129,18 +130,17 @@ async function homeSeeds(exclude: string[]): Promise<DiscoveryResult> {
   return players.length ? { players, interpretation: null, degraded: false } : rosterFallback(null, exclude);
 }
 
-export async function discover(query: string | null, exclude: string[]): Promise<DiscoveryResult> {
+export async function discover(query: string | null, exclude: string[], options: { freeOnly?: boolean } = {}): Promise<DiscoveryResult> {
   if (!query?.trim()) return homeSeeds(exclude);
   // Known roster names survive upstream outages without spending AI credits.
-  const result = await tieredSearch(query, {
-    free: async text => {
-      const answer = await engineSearch(text).catch(() => null);
-      if (answer?.hits.length) return answer;
-      const matches = rosterMatches(ROSTER, text);
-      return matches.length ? { hits: matches.map(p => ({ ...p, club: null })), interpretation: "عرضنا اللاعبين المطابقين للاسم." } : null;
-    },
-    ai: aiFallbackSearch,
-  });
+  const free = async (text: string): Promise<EngineResult | null> => {
+    const answer = await engineSearch(text).catch(() => null);
+    if (answer?.hits.length) return answer;
+    const matches = rosterMatches(ROSTER, text);
+    return matches.length ? { hits: matches.map(p => ({ ...p, club: null })), interpretation: "عرضنا اللاعبين المطابقين للاسم." } : null;
+  };
+  // freeOnly: pickers that search while the person types (the player comparison) never reach the AI fallback.
+  const result = await searchPlayers(query, { free, ai: aiFallbackSearch }, options.freeOnly === true);
   if (result?.hits.length) {
     const skip = new Set(exclude);
     const fresh = result.hits.filter(p => !skip.has(seedId(p.latinName, p.qid)));

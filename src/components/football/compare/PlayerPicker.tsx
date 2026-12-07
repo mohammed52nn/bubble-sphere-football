@@ -89,7 +89,8 @@ export function PlayerPicker({
     enabled: searching,
     staleTime: 5 * 60 * 1000,
     retry: 0,
-    queryFn: () => discoverPlayers({ data: { query, exclude: [] } }),
+    // Free name search only: this one runs while the person types, so it must never spend AI credits.
+    queryFn: () => discoverPlayers({ data: { query, exclude: [], freeOnly: true } }),
   });
 
   const raw = search.data?.players ?? [];
