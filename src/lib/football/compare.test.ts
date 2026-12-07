@@ -120,7 +120,7 @@ describe("who is who", () => {
   });
   test("coaches are recognised", () => {
     expect(isCoachSeed({ role: "coach", position: null })).toBe(true);
-    expect(isCoachSeed({ role: undefined, position: "مدرب" })).toBe(true);
+    expect(isCoachSeed({ position: "مدرب" })).toBe(true);
     expect(isCoachSeed({ role: "player", position: "مهاجم" })).toBe(false);
   });
   test("the slug matches the server's", () => {

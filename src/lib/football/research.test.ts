@@ -1,6 +1,7 @@
 import { afterEach, expect, mock, test } from "bun:test";
 
 let factsFail = false;
+let summaryCalls = 0;
 mock.module("./wikidata-facts.server", () => ({
   wikidataFacts: async (_name: string, _refresh?: boolean, qid?: string) => {
     if (factsFail) throw new Error("wikidata_503");
@@ -15,12 +16,12 @@ mock.module("./wikipedia.server", () => ({
 }));
 const realNews = await import("./news.server");
 mock.module("./news.server", () => ({ ...realNews, fetchArticles: async () => [] }));
-mock.module("./ai-fallback.server", () => ({ aiFallbackSearch: async () => null, aiProfileSummary: async () => null }));
+mock.module("./ai-fallback.server", () => ({ aiFallbackSearch: async () => null, aiProfileSummary: async () => { summaryCalls++; return "نبذة مبنية على الحقائق الموثقة."; } }));
 
 const { profileFor } = await import("./research.server");
 const { cacheDrop } = await import("./cache.server");
 
-afterEach(() => cacheDrop(""));
+afterEach(() => { cacheDrop(""); factsFail = false; summaryCalls = 0; });
 
 test("a failed refresh keeps the player's known details instead of wiping them", async () => {
   const args = { latinName: "Keep Player", displayName: "لاعب" };
@@ -53,4 +54,19 @@ test("a deceased legend shows his last club and age at death, never a current cl
   expect(p.lastClub).toBe("سانتوس");
   expect(p.age).toBe(82);
   expect(p.deathDate).toBe("2022-12-29");
+});
+
+test("verified facts allow a missing biography without altering club or birth date", async () => {
+  const p = await profileFor({ latinName: "Unpacked Player", displayName: "لاعب" });
+  expect(p.bio).toBe("نبذة مبنية على الحقائق الموثقة.");
+  expect(p.club).toBe("ليفربول");
+  expect(p.birthDate).toBe("1992-06-15");
+  expect(summaryCalls).toBe(1);
+});
+
+test("pack profiles and missing evidence never request an AI biography", async () => {
+  factsFail = true;
+  await profileFor({ latinName: "Mohamed Salah", displayName: "محمد صلاح" });
+  await profileFor({ latinName: "Unverified Player", displayName: "لاعب" });
+  expect(summaryCalls).toBe(0);
 });
