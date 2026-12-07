@@ -6,6 +6,8 @@ import { StadiumBackground } from "@/components/football/StadiumBackground";
 import { ResearchBox } from "@/components/football/ResearchBox";
 import { BubbleField } from "@/components/football/BubbleField";
 import { BubbleMenu } from "@/components/football/BubbleMenu";
+import { CompareEntry } from "@/components/football/compare/CompareEntry";
+import { ComparePlayersOverlay } from "@/components/football/compare/ComparePlayersOverlay";
 import { PlayerProfileOverlay } from "@/components/football/PlayerProfileOverlay";
 import { SmartLoaderInline, SmartLoaderScreen } from "@/components/football/SmartLoader";
 import { useBubbleField } from "@/hooks/useBubbleField";
@@ -14,6 +16,8 @@ import { useOnline } from "@/hooks/useSmartProgress";
 import { discoverPlayers, getPlayerProfile } from "@/lib/football.functions";
 import type { PlayerSeed } from "@/lib/football/types";
 import { HOME_SIZE } from "@/lib/football/home-pool";
+import { compareSeedsFromParams, isCoachSeed, parseCompareParams } from "@/lib/football/compare";
+import { favoriteToSeed } from "@/lib/football/favorites";
 import { rememberPlayers } from "@/lib/football/seen-players";
 import { parseShareParams, seedFromShare, sharePlayer } from "@/lib/football/share";
 import { readPins, togglePin, writePins } from "@/lib/football/pinned";
@@ -24,7 +28,11 @@ const DESCRIPTION =
   "اكتشف لاعبي كرة القدم عبر فقاعات تفاعلية: ابحث باسم لاعب أو نادٍ أو دوري، وافتح ملفات عربية بالمسيرة والإنجازات والنادي الحالي وأحدث الأخبار بمصادرها.";
 
 export const Route = createFileRoute("/")({
-  validateSearch: (search: Record<string, unknown>) => parseShareParams(search),
+  // ?p=… opens one player; ?a=…&b=… opens a comparison between two players.
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...parseShareParams(search),
+    ...parseCompareParams(search),
+  }),
   head: () => ({
     meta: [
       { title: TITLE },
@@ -51,11 +59,15 @@ function Index() {
     setOrigin(from ?? null);
     setActive(seed);
   }, []);
-  // A shared link (?p=name) opens that player's profile straight away.
+  // Player comparison: both sides empty, one chosen (from a bubble's menu) or both (from a shared link).
+  const [compare, setCompare] = useState<{ a: PlayerSeed | null; b: PlayerSeed | null } | null>(null);
+  // A shared link opens straight away: ?p=name a player's profile, ?a=…&b=… a comparison.
   const shared = Route.useSearch();
   useEffect(() => {
     const seed = seedFromShare(shared);
     if (seed) openPlayer(seed);
+    const pair = compareSeedsFromParams(shared);
+    if (pair) setCompare(pair);
     // only on first load of the link
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -96,7 +108,7 @@ function Index() {
     toast.success(result.changed === "pinned" ? "تم تثبيت اللاعب في الفقاعات." : "تم إلغاء تثبيت اللاعب.");
   };
 
-  const paused = active !== null || typing || menu !== null;
+  const paused = active !== null || typing || menu !== null || compare !== null;
 
   const needSeeds = useCallback(async () => {
     const result = await discoverPlayers({ data: { query: query || null, exclude: [] } });
@@ -105,6 +117,20 @@ function Index() {
 
   const field = useBubbleField({ capacity, paused, onNeedSeeds: needSeeds, getPinned });
   const { reset } = field;
+
+  // Players the comparison can suggest straight away: the bubbles on screen, pinned and favourite players.
+  const compareOpen = compare !== null;
+  const compareSeeds = useMemo(() => {
+    if (!compareOpen) return [];
+    const seen = new Set<string>();
+    const out: PlayerSeed[] = [];
+    for (const seed of [...field.bubbles.map((bubble) => bubble.seed), ...pins, ...favorites.favorites.map(favoriteToSeed)]) {
+      if (isCoachSeed(seed) || seen.has(seed.id)) continue;
+      seen.add(seed.id);
+      out.push(seed);
+    }
+    return out;
+  }, [compareOpen, field.bubbles, pins, favorites.favorites]);
 
   const players = discovery.data?.players;
   useEffect(() => {
@@ -193,6 +219,7 @@ function Index() {
         onClear={() => setQuery("")}
         onShuffle={() => setRefreshCount((count) => count + 1)}
         onFocusChange={setTyping}
+        aboveSearch={<CompareEntry onOpen={() => setCompare({ a: null, b: null })} />}
       />
 
       <SmartLoaderInline active={searching} done={!discovery.isFetching} />
@@ -211,7 +238,7 @@ function Index() {
 
 
       <p className="text-center text-[11px] text-muted-foreground">
-        اضغط على أي فقاعة لعرض ملف اللاعب — واضغط مطوّلًا للتثبيت أو المفضّلة أو المشاركة.
+        اضغط على أي فقاعة لعرض ملف اللاعب — واضغط مطوّلًا للتثبيت أو المفضّلة أو المقارنة أو المشاركة.
       </p>
       {menu && (
         <BubbleMenu
@@ -221,6 +248,7 @@ function Index() {
           favorite={favorites.isFavorite(menu.seed)}
           onTogglePin={() => pinToggle(menu.seed)}
           onToggleFavorite={() => favorites.toggle(menu.seed)}
+          onCompare={isCoachSeed(menu.seed) ? undefined : () => setCompare({ a: menu.seed, b: null })}
           onShare={() => {
             void sharePlayer(menu.seed).then((result) => {
               if (result === "copied") toast.success("تم نسخ رابط اللاعب.");
@@ -241,6 +269,18 @@ function Index() {
           تعرّف على ملفات لاعبين كرة القدم ←
         </Link>
       </section>
+
+      {/* Before the player screen in the page, so a player opened from the comparison appears on top of it. */}
+      {compare && (
+        <ComparePlayersOverlay
+          initialA={compare.a}
+          initialB={compare.b}
+          knownSeeds={compareSeeds}
+          profileOpen={active !== null}
+          onOpenProfile={openPlayer}
+          onClose={() => setCompare(null)}
+        />
+      )}
 
       {active && (
         <PlayerProfileOverlay
