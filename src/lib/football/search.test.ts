@@ -1,6 +1,6 @@
 import { afterEach, expect, mock, test } from "bun:test";
 import { cacheDrop } from "./cache.server";
-import { classifyQuery, cleanLabel, foldName, pickPrimary, rosterMatches, shuffled, spellingVariants } from "./query-classify";
+import { classifyQuery, cleanLabel, foldName, pickPrimary, plainTerms, rosterMatches, shuffled, spellingVariants } from "./query-classify";
 import { ROSTER } from "./roster";
 
 // ---- understanding queries (pure) -------------------------------------------------------------
@@ -208,4 +208,307 @@ test("home screen pools mix legends and today's players, and are random", () => 
   expect(seen.size).toBeGreaterThan(30);
   const skipped = pickHome(new Set(["Pep Guardiola"]));
   expect(skipped.some((p) => p.latinName === "Pep Guardiola")).toBe(false);
+});
+
+// ---- smarter name search: three free searches compared, reads break ties -----------------------------
+
+/** What `action=query&prop=pageviews` answers: the same number of reads on each of the last 60 days. */
+const pageviewsAnswer = (perDay: Record<string, number>) => ({
+  query: {
+    pages: Object.entries(perDay).map(([title, reads], index) => ({
+      pageid: index + 1,
+      ns: 0,
+      title,
+      pageviews: Object.fromEntries(
+        Array.from({ length: 60 }, (_, d) => [
+          new Date(Date.UTC(2026, 9, 9 + d)).toISOString().slice(0, 10),
+          reads,
+        ]),
+      ),
+    })),
+  },
+});
+
+const cristianoRow = {
+  p: wd("Q11571"),
+  en: "Cristiano Ronaldo",
+  ar: "كريستيانو رونالدو",
+  kind: "player",
+  links: "270",
+  club: wd("Q80"),
+  clubAr: "النصر",
+  clubEn: "Al Nassr FC",
+  since: "2023-01-01T00:00:00Z",
+  dob: "1985-02-05T00:00:00Z",
+  enT: "Cristiano Ronaldo",
+};
+const nazarioRow = {
+  p: wd("Q529207"),
+  en: "Ronaldo",
+  ar: "رونالدو",
+  kind: "player",
+  links: "120",
+  dob: "1976-09-18T00:00:00Z",
+  enT: "Ronaldo (Brazilian footballer)",
+};
+
+test("a full-text search finds the famous player whose name does not START with the typed word", async () => {
+  const urls: string[] = [];
+  handler = (_url, decoded) => {
+    urls.push(decoded);
+    if (decoded.includes("wbsearchentities"))
+      return { search: [{ id: "Q529207", match: { type: "label", text: "Ronaldo" } }] };
+    if (decoded.includes("list=search"))
+      return { query: { search: [{ title: "Q11571" }, { title: "Q529207" }] } };
+    if (decoded.includes("prop=pageviews"))
+      return pageviewsAnswer({
+        "Cristiano Ronaldo": 80_000,
+        "Ronaldo (Brazilian footballer)": 9_000,
+      });
+    if (decoded.includes("VALUES")) return bindings([nazarioRow, cristianoRow]);
+    return bindings([]);
+  };
+  const result = await engineSearch("Ronaldo");
+  // the label search alone would have answered with the retired namesake first
+  expect(result?.hits.slice(0, 2).map((h) => h.latinName)).toEqual([
+    "Cristiano Ronaldo",
+    "Ronaldo",
+  ]);
+  expect(result?.interpretation).toContain("الأرجح أنك تقصد «كريستيانو رونالدو»");
+  expect(
+    urls.some((u) => u.includes("list=search") && u.includes("haswbstatement:P106=Q937857")),
+  ).toBe(true);
+});
+
+test("Wikipedia reads decide between two namesakes who are equally well-known", async () => {
+  const requests: string[] = [];
+  handler = (_url, decoded) => {
+    if (decoded.includes("wbsearchentities")) return { search: [{ id: "Q20" }, { id: "Q21" }] };
+    if (decoded.includes("prop=pageviews")) {
+      requests.push(decoded);
+      return pageviewsAnswer({ "David Silva": 300, "Bernardo Silva": 9_000 });
+    }
+    if (decoded.includes("VALUES")) {
+      return bindings([
+        { p: wd("Q20"), en: "David Silva", kind: "player", links: "90", enT: "David Silva" },
+        { p: wd("Q21"), en: "Bernardo Silva", kind: "player", links: "90", enT: "Bernardo Silva" },
+      ]);
+    }
+    return bindings([]);
+  };
+  const result = await engineSearch("Silva");
+  expect(result?.hits[0]?.latinName).toBe("Bernardo Silva");
+  expect(requests.length).toBe(1); // one request for all candidates, titles joined
+  expect(requests[0]).toContain("David Silva|Bernardo Silva");
+});
+
+test("no reads are requested when one candidate clearly wins", async () => {
+  let reads = 0;
+  handler = (_url, decoded) => {
+    if (decoded.includes("wbsearchentities")) return { search: [{ id: "Q1" }] };
+    if (decoded.includes("prop=pageviews")) {
+      reads++;
+      return pageviewsAnswer({});
+    }
+    if (decoded.includes("VALUES"))
+      return bindings([
+        { p: wd("Q1"), en: "Mohamed Salah", ar: "محمد صلاح", kind: "player", links: "150" },
+      ]);
+    return bindings([]);
+  };
+  const result = await engineSearch("Mohamed Salah");
+  expect(result?.hits[0]?.latinName).toBe("Mohamed Salah");
+  expect(reads).toBe(0);
+});
+
+test("a club word next to a name is context: Wikipedia's search finds him and the club confirms it", async () => {
+  const urls: string[] = [];
+  handler = (_url, decoded) => {
+    urls.push(decoded);
+    if (decoded.includes("wbsearchentities")) return { search: [] };
+    if (decoded.includes("generator=search")) {
+      return {
+        query: {
+          pages: [
+            { pageid: 7, title: "Mohamed Salah", index: 1, pageprops: { wikibase_item: "Q1" } },
+          ],
+        },
+      };
+    }
+    if (decoded.includes("list=search")) return { query: { search: [] } };
+    if (decoded.includes("VALUES")) {
+      return bindings([
+        {
+          p: wd("Q1"),
+          en: "Mohamed Salah",
+          ar: "محمد صلاح",
+          kind: "player",
+          links: "150",
+          club: wd("Q1130849"),
+          clubAr: "ليفربول",
+          clubEn: "Liverpool F.C.",
+          since: "2017-07-01T00:00:00Z",
+          dob: "1992-06-15T00:00:00Z",
+        },
+      ]);
+    }
+    return bindings([]);
+  };
+  const result = await engineSearch("Salah Liverpool");
+  expect(result?.hits[0]?.latinName).toBe("Mohamed Salah");
+  expect(
+    urls.some(
+      (u) => u.includes("generator=search") && u.includes("gsrsearch=Salah Liverpool footballer"),
+    ),
+  ).toBe(true);
+});
+
+test("Arabic names go to the Arabic Wikipedia with an Arabic football term", async () => {
+  const urls: string[] = [];
+  handler = (_url, decoded) => {
+    urls.push(decoded);
+    if (decoded.includes("generator=search")) {
+      return {
+        query: {
+          pages: [{ pageid: 3, title: "محمد صلاح", index: 1, pageprops: { wikibase_item: "Q1" } }],
+        },
+      };
+    }
+    if (decoded.includes("VALUES")) {
+      return bindings([
+        {
+          p: wd("Q1"),
+          en: "Mohamed Salah",
+          ar: "محمد صلاح",
+          kind: "player",
+          links: "150",
+          clubAr: "ليفربول",
+          club: wd("Q9"),
+        },
+      ]);
+    }
+    return decoded.includes("wbsearchentities") ? { search: [] } : bindings([]);
+  };
+  const result = await engineSearch("صلاح ليفربول");
+  expect(result?.hits[0]?.latinName).toBe("Mohamed Salah");
+  expect(urls.some((u) => u.includes("https://ar.wikipedia.org/") && u.includes('"كرة قدم"'))).toBe(
+    true,
+  );
+});
+
+test("when the extra searches and the reads fail, the label search still answers as before", async () => {
+  handler = (_url, decoded) => {
+    if (decoded.includes("wbsearchentities"))
+      return { search: [{ id: "Q529207" }, { id: "Q11571" }] };
+    if (decoded.includes("VALUES")) return bindings([cristianoRow, nazarioRow]);
+    if (
+      decoded.includes("list=search") ||
+      decoded.includes("prop=pageviews") ||
+      decoded.includes("generator=search")
+    ) {
+      throw new Error("service busy");
+    }
+    return bindings([]);
+  };
+  const result = await engineSearch("Ronaldo");
+  expect(result?.hits.map((h) => h.latinName)).toContain("Cristiano Ronaldo");
+  expect(result?.hits.map((h) => h.latinName)).toContain("Ronaldo");
+});
+
+test('a total outage is not remembered as "nothing found": the next search can still succeed', async () => {
+  handler = () => {
+    throw new Error("rate limited");
+  };
+  expect(await engineSearch("Haaland")).toBeNull();
+  handler = (_url, decoded) => {
+    if (decoded.includes("wbsearchentities")) return { search: [{ id: "Q5" }] };
+    if (decoded.includes("VALUES"))
+      return bindings([
+        { p: wd("Q5"), en: "Erling Haaland", ar: "إرلينغ هالاند", kind: "player", links: "140" },
+      ]);
+    return bindings([]);
+  };
+  expect((await engineSearch("Haaland"))?.hits[0]?.latinName).toBe("Erling Haaland");
+});
+
+test("home-screen names use the label search only (no extra requests)", async () => {
+  const seen: string[] = [];
+  handler = (_url, decoded) => {
+    seen.push(decoded);
+    if (decoded.includes("wbsearchentities")) return { search: [{ id: "Q1" }] };
+    if (decoded.includes("VALUES"))
+      return bindings([
+        {
+          p: wd("Q1"),
+          en: "Pelé",
+          ar: "بيليه",
+          kind: "player",
+          links: "200",
+          enT: "Pelé",
+          arT: "بيليه",
+        },
+      ]);
+    return bindings([]);
+  };
+  const { resolveHomePerson } = await import("./search-engine.server");
+  const identity = await resolveHomePerson("Pelé", "player");
+  expect(identity?.qid).toBe("Q1");
+  expect(
+    seen.some(
+      (u) =>
+        u.includes("list=search") || u.includes("generator=search") || u.includes("prop=pageviews"),
+    ),
+  ).toBe(false);
+});
+
+test("the cap on candidates never cuts the first result of any search", async () => {
+  const labelIds = Array.from({ length: 10 }, (_, i) => `Q${200 + i}`);
+  let asked: string[] = [];
+  handler = (_url, decoded) => {
+    if (decoded.includes("wbsearchentities")) return { search: labelIds.map((id) => ({ id })) };
+    if (decoded.includes("list=search")) {
+      return {
+        query: {
+          search: ["Q11571", "Q300", "Q301", "Q302", "Q303", "Q304", "Q305", "Q306"].map(
+            (title) => ({ title }),
+          ),
+        },
+      };
+    }
+    if (decoded.includes("VALUES")) {
+      const values = /VALUES \?p \{([^}]*)\}/.exec(decoded)?.[1] ?? "";
+      asked = values.match(/wd:Q\d+/g)?.map((id) => id.slice(3)) ?? [];
+      return bindings(
+        asked.map((id) => ({ p: wd(id), en: `Player ${id}`, kind: "player", links: "20" })),
+      );
+    }
+    return bindings([]);
+  };
+  await engineSearch("Player");
+  expect(asked.length).toBeLessThanOrEqual(14);
+  expect(asked).toContain("Q11571"); // first of the full-text search, though the label search filled ten places
+  expect(asked).toContain("Q200"); // and so is the first of the label search
+  expect(asked).not.toContain("Q209"); // only the tail of the longer list is cut, evenly from both
+});
+
+test("search operators typed by a person never reach the full-text searches", async () => {
+  expect(plainTerms('Salah insource:"x" -Liverpool ~ (a) *')).toBe("Salah insource x Liverpool a");
+  expect(plainTerms("N'Golo Kanté")).toBe("N'Golo Kanté");
+  expect(plainTerms("مُحَمَّد صلاح")).toBe("مُحَمَّد صلاح");
+  expect(plainTerms("!!!")).toBe("");
+  expect(plainTerms("x".repeat(200)).length).toBe(80);
+
+  const urls: string[] = [];
+  handler = (_url, decoded) => {
+    urls.push(decoded);
+    if (decoded.includes("wbsearchentities")) return { search: [] };
+    return bindings([]);
+  };
+  await engineSearch('Salah haswbstatement:P31=Q5 insource:"x" liverpool');
+  const full = urls.find((u) => u.includes("list=search") && u.includes("haswbstatement:P106"));
+  expect(full).toBeDefined();
+  // only OUR keyword has a colon; the typed one lost its colon and the quotes
+  expect(full?.match(/haswbstatement:/g)?.length).toBe(1);
+  expect(full).not.toContain("insource:");
+  expect(full).not.toContain('"x"');
 });
