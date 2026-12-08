@@ -22,3 +22,4 @@
 - Capture favorite add/remove intent before optimistic updates, scope reads and writes to the account, and serialize pending favorite changes — optimistic hearts must never reverse the database operation.
 - Keep one shared auth-state subscriber in AuthSessionProvider and invalidate router state only on identity transitions — protected favorites must follow sign-in and sign-out without token-refresh churn.
 - Include only Bun's test API declarations in the app typecheck, not Bun runtime globals — production fetch types must stay browser/Worker-compatible while tests remain checked.
+- Name search compares three free searches (Wikidata labels, Wikidata full text limited to footballers, Wikipedia search) and settles close races with Wikipedia reads; the scoring is pure (`candidate-score.ts`) and each extra search is optional — one failing must never empty the answer or be cached as "nothing found".

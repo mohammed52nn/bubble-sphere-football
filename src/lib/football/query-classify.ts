@@ -1,5 +1,18 @@
 /** Pure, AI-free query understanding: league and nationality keywords. Clubs/players resolve via Wikidata. */
 
+/**
+ * What a person typed, made safe to hand to a full-text search: letters, marks, digits, spaces,
+ * apostrophes and dots only. Search operators (quotes, colons such as `insource:`, minus, tilde,
+ * wildcards, parentheses) never reach the search engine, so a query can never change what is searched.
+ */
+export function plainTerms(text: string): string {
+  return text
+    .replace(/[^\p{L}\p{M}\p{N}\s'’.]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 80);
+}
+
 export function normAr(text: string): string {
   return text
     .normalize("NFD")

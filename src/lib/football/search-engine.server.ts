@@ -1,7 +1,10 @@
 /** Self-sufficient search engine: Wikidata + fixed keyword tables. No AI credits needed. */
 import { cacheGet, cacheSet, cached } from "./cache.server";
-import { classifyQuery, cleanLabel, normAr, pickPrimary, shuffled, spellingVariants, type PositionDef } from "./query-classify";
+import { isClearWinner, nameTokens, notableNamesakes, rankCandidates, type Candidate, type Channel, type Ranked } from "./candidate-score";
+import { classifyQuery, cleanLabel, normAr, pickPrimary, plainTerms, shuffled, spellingVariants, type PositionDef } from "./query-classify";
 import { packFor } from "./player-pack";
+import { pageviewsFor } from "./popularity.server";
+import { articleKey } from "./pageviews";
 import { ROSTER } from "./roster";
 import { wikiFetch } from "./wiki-fetch.server";
 
@@ -102,19 +105,18 @@ function shuffleTop(hits: EngineHit[], n: number): EngineHit[] {
   return [...head, ...shuffled(hits.slice(3))].slice(0, n);
 }
 
-interface Entity {
-  qid: string;
-  kind: "player" | "club" | "national";
-  en: string;
-  ar: string | null;
+interface Entity extends Candidate {
   clubQid: string | null;
   clubAr: string | null;
-  links: number;
   wikiAr: string | null;
   wikiEn: string | null;
 }
 
 const isArabic = (text: string) => /[؀-ۿ]/.test(text);
+const isQid = (value: unknown): value is string => typeof value === "string" && /^Q\d+$/.test(value);
+
+/** At most this many items per name go to the (single) enrichment query. */
+const MAX_CANDIDATES = 14;
 
 /** Wikipedia's own "did you mean" for a misspelt name (e.g. "Mbape" → "Mbappé"). */
 async function spellingSuggestion(text: string): Promise<string | null> {
@@ -127,26 +129,110 @@ async function spellingSuggestion(text: string): Promise<string | null> {
   return typeof suggestion === "string" && suggestion.trim() && suggestion.trim() !== text.trim() ? suggestion.trim() : null;
 }
 
-/** Footballers, clubs and national teams matching a free-text name, in search-relevance order. */
-async function lookupEntities(text: string): Promise<Entity[]> {
+/** Which items each free search returned: its place in that search and the label or alias it matched. */
+type Found = Map<string, { ranks: Partial<Record<Channel, number>>; matched: string[] }>;
+
+function note(found: Found, channel: Channel, id: string, rank: number, matched?: string | null) {
+  const entry = found.get(id) ?? { ranks: {}, matched: [] };
+  const before = entry.ranks[channel];
+  if (before === undefined || rank < before) entry.ranks[channel] = rank;
+  if (matched && !entry.matched.includes(matched)) entry.matched.push(matched);
+  found.set(id, entry);
+}
+
+function attach(found: Found, entity: Entity) {
+  const seen = found.get(entity.qid);
+  entity.ranks = seen?.ranks;
+  entity.matched = seen?.matched;
+}
+
+/** Search 1 — Wikidata labels and aliases (start of a name; says which label or alias matched). */
+async function labelSearch(text: string): Promise<{ id: string; matched: string | null }[]> {
   const lang = isArabic(text) ? "ar" : "en";
   const search = await getJson(
-    `https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&type=item&limit=8&language=${lang}&uselang=${lang}&search=${encodeURIComponent(text)}`,
+    `https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&type=item&limit=10&language=${lang}&uselang=${lang}&search=${encodeURIComponent(text)}`,
     9000,
   );
-  const ids: string[] = (search.search ?? []).map((s: { id: string }) => s.id).filter((id: string) => /^Q\d+$/.test(id));
-  return entitiesByIds(ids, text);
+  return ((search?.search ?? []) as { id?: unknown; match?: { text?: unknown } }[]).flatMap((hit) =>
+    isQid(hit.id) ? [{ id: hit.id, matched: typeof hit.match?.text === "string" ? hit.match.text : null }] : [],
+  );
+}
+
+/** Search 2 — Wikidata full text, footballers only: finds a word INSIDE a name ("Ronaldo" in "Cristiano Ronaldo"). */
+async function fulltextPlayers(text: string): Promise<string[]> {
+  const terms = plainTerms(text);
+  if (!terms) return [];
+  const data = await getJson(
+    `https://www.wikidata.org/w/api.php?action=query&list=search&srnamespace=0&srlimit=8&srprop=&format=json&formatversion=2&srsearch=${encodeURIComponent(`${terms} haswbstatement:P106=Q937857`)}`,
+    7000,
+  );
+  return ((data?.query?.search ?? []) as { title?: unknown }[]).map((hit) => hit.title).filter(isQid);
+}
+
+/** Search 3 — Wikipedia's own search: names inside sentences, other spellings, "salah liverpool". */
+async function wikipediaIds(text: string): Promise<string[]> {
+  const terms = plainTerms(text);
+  if (!terms) return [];
+  const arabic = isArabic(text);
+  const term = arabic ? `${terms} "كرة قدم"` : `${terms} footballer`;
+  const data = await getJson(
+    `https://${arabic ? "ar" : "en"}.wikipedia.org/w/api.php?action=query&generator=search&gsrnamespace=0&gsrlimit=8&prop=pageprops&ppprop=wikibase_item&format=json&formatversion=2&gsrsearch=${encodeURIComponent(term)}`,
+    7000,
+  );
+  const raw: unknown = data?.query?.pages;
+  const pages = (Array.isArray(raw) ? raw : raw && typeof raw === "object" ? Object.values(raw) : []) as {
+    index?: number;
+    pageprops?: { wikibase_item?: unknown };
+  }[];
+  return [...pages]
+    .sort((a, b) => (a.index ?? 99) - (b.index ?? 99))
+    .map((page) => page.pageprops?.wikibase_item)
+    .filter(isQid);
+}
+
+async function toEntities(found: Found, ids: string[], text: string): Promise<Entity[]> {
+  const entities = await entitiesByIds(ids, text);
+  for (const entity of entities) attach(found, entity);
+  return entities;
+}
+
+/**
+ * Footballers, clubs and national teams matching a free-text name. `deep` adds the full-text search
+ * (curated home-screen names do not need it).
+ */
+async function lookupEntities(text: string, deep = true, found: Found = new Map()): Promise<Entity[]> {
+  const [labels, fulltext] = await Promise.allSettled([
+    labelSearch(text),
+    deep ? fulltextPlayers(text) : Promise.resolve([] as string[]),
+  ]);
+  if (labels.status === "fulfilled") labels.value.forEach((hit, rank) => note(found, "label", hit.id, rank, hit.matched));
+  if (fulltext.status === "fulfilled") fulltext.value.forEach((id, rank) => note(found, "fulltext", id, rank));
+  // Nothing at all because the service failed (not because nothing matched): the caller must see the failure.
+  if (found.size === 0 && labels.status === "rejected") throw labels.reason;
+  return toEntities(found, closestFirst(found).slice(0, MAX_CANDIDATES), text);
+}
+
+/** Ids ordered by their best place in any search (first of each list first), so the cap never cuts one search's top results. */
+function closestFirst(found: Found): string[] {
+  const best = (ranks: Partial<Record<Channel, number>>) =>
+    Math.min(99, ...Object.values(ranks).filter((rank): rank is number => typeof rank === "number"));
+  return [...found.entries()]
+    .map(([id, entry], index) => ({ id, rank: best(entry.ranks), index }))
+    .sort((a, b) => a.rank - b.rank || a.index - b.index)
+    .map((entry) => entry.id);
 }
 
 async function entitiesByIds(ids: string[], text: string): Promise<Entity[]> {
   if (!ids.length) return [];
-  const rows = await sparql(`SELECT ?p ?en ?ar ?kind ?club ?clubAr ?since ?links ?arT ?enT WHERE {
+  const rows = await sparql(`SELECT ?p ?en ?ar ?kind ?club ?clubAr ?clubEn ?since ?links ?arT ?enT ?dob ?dod WHERE {
     VALUES ?p { ${ids.map((i) => `wd:${i}`).join(" ")} }
     { ?p wdt:P106 wd:Q937857 . BIND("player" AS ?kind)
+      OPTIONAL { ?p wdt:P569 ?dob } OPTIONAL { ?p wdt:P570 ?dod }
       OPTIONAL { ?p p:P54 ?st . ?st ps:P54 ?club . FILTER NOT EXISTS { ?st pq:P582 ?e }
         ?club wdt:P31/wdt:P279* wd:Q476028 .
         OPTIONAL { ?st pq:P580 ?since }
-        OPTIONAL { ?club rdfs:label ?clubAr FILTER(lang(?clubAr)="ar") } } }
+        OPTIONAL { ?club rdfs:label ?clubAr FILTER(lang(?clubAr)="ar") }
+        OPTIONAL { ?club rdfs:label ?clubEn FILTER(lang(?clubEn)="en") } } }
     UNION { ?p wdt:P31/wdt:P279* wd:Q6979593 . BIND("national" AS ?kind) }
     UNION { ?p wdt:P31/wdt:P279* wd:Q476028 . BIND("club" AS ?kind) }
     OPTIONAL { ?p wikibase:sitelinks ?links }
@@ -161,6 +247,7 @@ async function entitiesByIds(ids: string[], text: string): Promise<Entity[]> {
     if (!first) continue;
     // A player with several open stints: the most recently started one is the current club.
     const clubRow = mine.filter((r) => r["club"]).sort((a, b) => (b["since"] ?? "").localeCompare(a["since"] ?? ""))[0];
+    const born = Number.parseInt((mine.map((r) => r["dob"]).find(Boolean) ?? "").slice(0, 4), 10);
     entities.push({
       qid: id,
       kind: first["kind"] as Entity["kind"],
@@ -168,29 +255,71 @@ async function entitiesByIds(ids: string[], text: string): Promise<Entity[]> {
       ar: first["ar"] ? cleanLabel(first["ar"]) : null,
       clubQid: clubRow?.["club"]?.split("/").pop() ?? null,
       clubAr: clubRow?.["clubAr"] ?? null,
+      clubEn: clubRow?.["clubEn"] ?? null,
       links: Number(first["links"] ?? 0) || 0,
       wikiAr: first["arT"] ?? null,
       wikiEn: first["enT"] ?? null,
+      birthYear: Number.isFinite(born) ? born : null,
+      deceased: mine.some((r) => Boolean(r["dod"])),
     });
   }
   return entities;
 }
 
-/** Resolve a name; if nothing matches, retry once with the spelling Wikipedia suggests. */
-async function resolveEntities(text: string): Promise<{ entities: Entity[]; corrected: string | null }> {
-  const direct = await lookupEntities(text);
-  if (direct.length) return { entities: direct, corrected: null };
+/** Wikipedia reads of the closest candidates (one request): the tie-breaker between namesakes. */
+async function addViews(entities: Entity[]) {
+  const titled = entities.filter((entity) => entity.wikiEn);
+  if (titled.length === 0) return;
+  const views = await pageviewsFor(titled.map((entity) => entity.wikiEn as string)).catch(() => null);
+  if (!views) return;
+  for (const entity of titled) {
+    const seen = views.get(articleKey(entity.wikiEn as string));
+    if (seen) entity.views = seen.total;
+  }
+}
+
+/**
+ * One full round for one spelling: label search + full-text search, then Wikipedia's search when no
+ * candidate explains every typed word, then Wikipedia reads when the first two are a close race. Each
+ * extra step is optional: if it fails, the answer still comes from the ones that worked.
+ * `deep: false` is the light round (a single label search) used for spelling guesses.
+ */
+async function search(text: string, deep = true): Promise<Ranked<Entity>[]> {
+  const found: Found = new Map();
+  let entities = await lookupEntities(text, deep, found);
+  let ranked = rankCandidates(text, entities);
+  if (deep && nameTokens(text).length >= 2 && Math.max(0, ...ranked.map((r) => r.cover)) < 0.95) {
+    const ids = await wikipediaIds(text).catch(() => [] as string[]);
+    ids.forEach((id, rank) => note(found, "wikipedia", id, rank));
+    const known = new Set(entities.map((entity) => entity.qid));
+    const fresh = ids.filter((id) => !known.has(id));
+    if (fresh.length) entities = [...entities, ...(await toEntities(found, fresh, text).catch(() => []))];
+    for (const entity of entities) attach(found, entity);
+    ranked = rankCandidates(text, entities);
+  }
+  if (deep && ranked.length > 1 && !isClearWinner(ranked)) {
+    await addViews(ranked.slice(0, 12).map((r) => r.item));
+    ranked = rankCandidates(text, entities);
+  }
+  const usable = ranked.filter((r) => r.admissible);
+  return usable.length ? usable : ranked;
+}
+
+/** Resolve a name, most probable first; if nothing matches, retry with the spelling Wikipedia suggests. */
+async function resolveEntities(text: string): Promise<{ ranked: Ranked<Entity>[]; corrected: string | null }> {
+  const direct = await search(text);
+  if (direct.length) return { ranked: direct, corrected: null };
   const suggestion = await spellingSuggestion(text).catch(() => null);
   if (suggestion) {
-    const entities = await lookupEntities(suggestion).catch(() => []);
-    if (entities.length) return { entities, corrected: suggestion };
+    const ranked = await search(suggestion).catch(() => []);
+    if (ranked.length) return { ranked, corrected: suggestion };
   }
   // No "did you mean" from Wikipedia: try the usual spelling slips (hamza, ى/ي, doubled letters…).
   for (const variant of spellingVariants(text)) {
-    const entities = await lookupEntities(variant).catch(() => []);
-    if (entities.length) return { entities, corrected: variant };
+    const ranked = await search(variant, false).catch(() => []);
+    if (ranked.length) return { ranked, corrected: variant };
   }
-  return { entities: [], corrected: null };
+  return { ranked: [], corrected: null };
 }
 
 /** Classify and answer a query from open data. Returns null when nothing matched. */
@@ -236,7 +365,7 @@ async function withPosition(
 
 async function answer(query: string): Promise<EngineResult | null> {
   const intent = classifyQuery(query);
-  return cached<EngineResult | null>(`engine:${normAr(query)}`, 6 * 60 * 60 * 1000, async () => {
+  return cached<EngineResult | null>(`engine:v2:${normAr(query)}`, 6 * 60 * 60 * 1000, async () => {
     if (intent.kind === "position") {
       const hits = packPlayers(intent.position);
       return hits.length ? { hits, interpretation: `عرضنا نجومًا من ${intent.position.label}.` } : null;
@@ -249,8 +378,8 @@ async function answer(query: string): Promise<EngineResult | null> {
       const { nation, position } = intent;
       return withPosition(position, nation.label, (pos) => nationPlayers(nation.qid, pos), `لاعبين من ${nation.label}`);
     }
-    const { entities, corrected } = await resolveEntities(intent.text);
-    const entity = pickPrimary(entities);
+    const { ranked, corrected } = await resolveEntities(intent.text);
+    const entity = ranked[0]?.item;
     if (!entity) return null;
     const fixed = corrected ? ` (صحّحنا الكتابة إلى «${corrected}»)` : "";
     if (entity.kind === "club") {
@@ -276,18 +405,15 @@ async function answer(query: string): Promise<EngineResult | null> {
     });
     const player = toHit(entity);
     // Common names ("رونالدو", "صلاح") match several footballers: show the notable ones too.
-    const namesakes = entities
-      .filter((e) => e !== entity && e.kind === "player" && e.links >= 10)
-      .sort((a, b) => b.links - a.links)
-      .slice(0, 2)
-      .map(toHit);
+    const namesakes = notableNamesakes(ranked, 3).map((r) => toHit(r.item));
     const mates = entity.clubQid ? await squadOf(entity.clubQid, 8).catch(() => []) : [];
     const known = new Set([player, ...namesakes].map((h) => h.latinName.toLowerCase()));
     const others = mates.filter((m) => !known.has(m.latinName.toLowerCase()));
     const hits = [player, ...namesakes, ...others].slice(0, 8);
     if (hits.length > 1) {
+      // The first bubble is the most probable person; say so when several people answer to the name.
       const interpretation = namesakes.length
-        ? `عرضنا اللاعبين المطابقين لاسم «${intent.text}»${others.length ? " ومعهم زملاء من النادي نفسه" : ""}.`
+        ? `عرضنا اللاعبين المطابقين لاسم «${intent.text}»${others.length ? " ومعهم زملاء من النادي نفسه" : ""}. الأرجح أنك تقصد «${player.displayName}».`
         : `عرضنا ${player.displayName} ومعه لاعبون من ${entity.clubAr ?? "ناديه"}.`;
       return { hits, interpretation: interpretation + fixed };
     }
@@ -327,7 +453,8 @@ export async function resolveCitedPlayer(title: string, language: "ar" | "en"): 
 export async function resolveHomePerson(latinName: string, role: "player" | "keeper" | "coach"): Promise<HomeIdentity | null> {
   return cached(`home-id:${role}:${latinName}`, 7 * 86400000, async () => {
     if (role !== "coach") {
-      const best = pickPrimary((await lookupEntities(latinName)).filter((e) => e.kind === "player"));
+      // A curated name: the label search alone is enough (no full-text search, no extra requests).
+      const best = pickPrimary((await lookupEntities(latinName, false)).filter((e) => e.kind === "player"));
       return best ? { qid: best.qid, wikiAr: best.wikiAr, wikiEn: best.wikiEn, club: best.clubAr } : null;
     }
     const search = await getJson(
