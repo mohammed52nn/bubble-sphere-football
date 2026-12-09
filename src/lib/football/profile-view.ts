@@ -10,6 +10,21 @@ export interface StatCard {
 
 export const isKeeper = (position: string | null | undefined) => /حارس|goalkeeper|keeper/i.test(position ?? "");
 
+/** Where the numbers come from and what they may leave out, so a league-only count is never read as a career total. */
+export function statsNote(fromWikipedia: boolean, perClub = false): string {
+  const where = fromWikipedia ? "ويكي بيانات وويكيبيديا" : "ويكي بيانات";
+  return `الأرقام كما هي مسجّلة في ${where}${perClub ? " لكل نادٍ" : ""}، وقد تقتصر على الدوري.`;
+}
+
+/** "تمت مطابقة 5 معلومات بين مصادر مستقلة — الاتفاق: 4 من 5", or null when nothing was compared. */
+export function verificationLine(v: { checked: number; agreed: number } | null | undefined): string | null {
+  if (!v || !(v.checked > 0)) return null;
+  const checked = Math.floor(v.checked);
+  const agreed = Math.min(checked, Math.max(0, Math.floor(v.agreed)));
+  const items = checked === 1 ? "معلومة واحدة" : checked === 2 ? "معلومتين" : checked <= 10 ? `${checked} معلومات` : `${checked} معلومة`;
+  return `تمت مطابقة ${items} بين مصادر مستقلة — الاتفاق: ${agreed} من ${checked}`;
+}
+
 const num = (n: number) => String(n);
 
 /**
@@ -20,6 +35,8 @@ export function quickStats(input: {
   career: readonly CareerStep[];
   position: string | null | undefined;
   nationalTeam?: NationalTeamRecord | null | undefined;
+  /** The Wikipedia infobox contributed numbers, so the note says so. */
+  fromWikipedia?: boolean | undefined;
 }): { cards: StatCard[]; note: string | null } {
   const cards: StatCard[] = [];
   const keeper = isKeeper(input.position);
@@ -38,7 +55,7 @@ export function quickStats(input: {
   }
   return {
     cards,
-    note: cards.length ? "الأرقام كما هي مسجّلة في ويكي بيانات، وقد تقتصر على الدوري." : null,
+    note: cards.length ? statsNote(input.fromWikipedia === true) : null,
   };
 }
 

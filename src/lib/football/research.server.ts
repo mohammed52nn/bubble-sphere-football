@@ -4,11 +4,17 @@ import { rosterMatches, shuffled } from "./query-classify";
 import { ROSTER } from "./roster";
 import { packFor } from "./player-pack";
 import { sitelinkTitles, wikidataFacts } from "./wikidata-facts.server";
+import { infoboxFor } from "./infobox.server";
+import type { InfoboxFacts } from "./infobox";
+import { attentionFor } from "./popularity.server";
+import { mergeProfile } from "./profile-merge";
+import { profileSummary } from "./profile-summary";
+import { birthDatesAgree } from "./reconcile";
 import { cacheGet, cacheSet, cached } from "./cache.server";
 import { deriveStatus, yearsBetween } from "./player-status";
 import { fetchArticles } from "./news.server";
 import { resolvePortrait } from "./wikipedia.server";
-import type { CareerStep, DiscoveryResult, NewsItem, PlayerProfile, PlayerSeed } from "./types";
+import type { Attention, CareerStep, DiscoveryResult, NewsItem, PlayerProfile, PlayerSeed } from "./types";
 import { aiFallbackSearch, aiProfileSummary } from "./ai-fallback.server";
 import { needsProfileSummary } from "./tiered-research.server";
 import { searchPlayers } from "./name-search.server";
@@ -168,13 +174,50 @@ function ageFrom(birthDate: string | null, deathDate: string | null = null): num
   return age !== null && age > 12 && age < 110 ? age : null;
 }
 
-export async function profileFor(args: {
-  latinName: string;
-  displayName: string;
-  qid?: string | undefined;
-  role?: "player" | "keeper" | "coach" | undefined;
-  refresh?: boolean;
-}): Promise<PlayerProfile> {
+/**
+ * What the English Wikipedia article adds to Wikidata: its infobox (a second opinion on birth, height, position, club
+ * and number, plus appearances for every club) and how much people read it lately. Both are optional and cached; a
+ * failure never fails the profile. Without an article title nothing is requested.
+ */
+export async function wikipediaEvidence(
+  title: string | null | undefined,
+  refresh: boolean,
+  coach: boolean,
+  loaders: WikipediaLoaders,
+): Promise<{ infobox: InfoboxFacts | null; attention: Attention | null }> {
+  if (!title) return { infobox: null, attention: null };
+  const [infobox, attention] = await Promise.all([
+    // The infobox describes the playing career, so a coach's profile does not read it.
+    coach ? Promise.resolve(null) : loaders.infobox(title, refresh).catch(() => null),
+    loaders.attention(title).catch(() => null),
+  ]);
+  return { infobox, attention };
+}
+
+/** The two Wikipedia lookups, replaceable so tests never touch the network. */
+export interface WikipediaLoaders {
+  infobox: (title: string, refresh: boolean) => Promise<InfoboxFacts | null>;
+  attention: (title: string) => Promise<Attention | null>;
+}
+const liveLoaders: WikipediaLoaders = {
+  infobox: (title, refresh) => infoboxFor(title, refresh),
+  attention: (title) => attentionFor(title),
+};
+
+/** The clubs of a career in order, without repeats and without the loan mark. */
+const careerClubs = (career: readonly CareerStep[]) =>
+  [...new Set(career.map((step) => step.club.replace(/\s*\(إعارة\)\s*$/, "").trim()).filter(Boolean))];
+
+export async function profileFor(
+  args: {
+    latinName: string;
+    displayName: string;
+    qid?: string | undefined;
+    role?: "player" | "keeper" | "coach" | undefined;
+    refresh?: boolean;
+  },
+  loaders: WikipediaLoaders = liveLoaders,
+): Promise<PlayerProfile> {
   const key = `profile:${seedId(args.latinName, args.qid)}`;
   // Keep the last good profile: a failed refresh must never wipe known details.
   const previous = cacheGet<PlayerProfile>(`${key}:last`) ?? cacheGet<PlayerProfile>(key);
@@ -185,36 +228,42 @@ export async function profileFor(args: {
     const facts = await wikidataFacts(args.latinName, args.refresh, args.qid).catch(() => null);
     // The built-in pack is matched by name: drop it when its birth date contradicts the person we resolved.
     const byName = packFor(args.latinName);
-    const pack = byName && facts?.birthDate && byName.birthDate && byName.birthDate !== facts.birthDate ? null : byName;
+    // A year-only date on Wikidata fits the pack's full date of that year: only a real contradiction drops the pack.
+    const pack = byName && facts?.birthDate && byName.birthDate && !birthDatesAgree(byName.birthDate, facts.birthDate) ? null : byName;
     const coach = args.role === "coach";
     const coachClub = coach && args.qid ? await coachClubOf(args.qid).catch(() => null) : null;
-    const [portrait, news] = await Promise.all([
+    const [portrait, news, wiki] = await Promise.all([
       (args.qid && !facts
         ? Promise.resolve(null)
         : resolvePortrait(args.latinName, args.displayName, facts?.titles)
       ).catch(() => null),
       newsPromise,
+      wikipediaEvidence(facts?.titles.en, args.refresh === true, coach, loaders),
     ]);
+    // The hidden comparison: every source votes on every fact, the most probable value wins, and what agreed is counted.
+    const merged = mergeProfile({ facts, pack, previous, infobox: wiki.infobox, coach });
     const ai: Record<string, unknown> = {
-      fullName: pack?.fullName ?? previous?.fullName,
-      birthDate: facts?.birthDate ?? pack?.birthDate ?? previous?.birthDate,
+      fullName: merged.fullName,
+      birthDate: merged.birthDate,
       nationality: pack?.nationality ?? facts?.nationality ?? previous?.nationality,
-      position: coach ? "مدرب" : pack?.position ?? facts?.position ?? previous?.position,
-      height: pack?.height ?? facts?.height ?? previous?.height,
+      position: coach ? "مدرب" : merged.position,
+      height: merged.height,
       // Live club first; if open data is busy, the pack's still-open career stint (e.g. "2021–") keeps the field filled.
-      club: coach ? coachClub : facts?.club ?? previous?.club ?? [...(pack?.career ?? [])].reverse().find((step) => /–\s*$/.test(step.period))?.club,
+      club: coach ? coachClub : merged.club,
       preferredFoot: pack?.foot ?? facts?.foot ?? previous?.preferredFoot,
-      shirtNumber: facts?.shirtNumber ?? previous?.shirtNumber,
+      shirtNumber: merged.shirtNumber,
       bio: pack?.bio ?? portrait?.bio ?? previous?.bio,
-      career: facts?.career.length ? facts.career : pack?.career ?? previous?.career,
+      career: merged.career ?? (facts?.career.length ? facts.career : pack?.career ?? previous?.career),
       achievements: pack?.achievements.length ? pack.achievements : facts?.achievements.length ? facts.achievements : previous?.achievements,
-      confidence: facts || pack ? 0.9 : previous?.confidence ?? 0.4,
+      confidence: merged.confidence,
     };
     const sources = [...(previous?.sources ?? [])];
     if (facts) sources.push({ label: "ويكي بيانات", url: `https://www.wikidata.org/wiki/${facts.qid}` });
     if (pack) sources.push({ label: "المعلومات الأساسية — ويكيبيديا", url: `https://en.wikipedia.org/wiki/${encodeURIComponent(args.latinName.replace(/ /g, '_'))}` });
+    if (merged.usedInfobox && facts?.titles.en) sources.push({ label: "صندوق المعلومات — ويكيبيديا", url: `https://en.wikipedia.org/wiki/${encodeURIComponent(facts.titles.en.replace(/ /g, '_'))}` });
     const birthDate = clean(ai["birthDate"]);
-    const careerSteps = (facts?.career.length ? facts.career : pack?.career ?? previous?.career ?? []).map((s) => ({ period: s.period, club: s.club }));
+    const finalCareer = Array.isArray(ai["career"]) ? (ai["career"] as CareerStep[]) : [];
+    const careerSteps = finalCareer.map((s) => ({ period: s.period, club: s.club }));
     const standing = deriveStatus({
       deathDate: facts?.deathDate ?? null,
       birthDate,
@@ -227,11 +276,32 @@ export async function profileFor(args: {
     if (portrait?.pageUrl) sources.push({ label: "ويكيبيديا", url: portrait.pageUrl });
 
     const existingBio = clean(ai["bio"]) ?? portrait?.bio ?? null;
-    const extraBio = needsProfileSummary(!!pack, existingBio, !!facts && !!(facts.nationality || facts.position || facts.career.length))
-      ? await aiProfileSummary(seedId(args.latinName, args.qid), {
-          name: args.displayName, birthDate, nationality: facts?.nationality,
-          position: facts?.position, career: careerSteps,
-        }) : null;
+    let extraBio: string | null = null;
+    if (needsProfileSummary(!!pack, existingBio, !!facts && !!(facts.nationality || facts.position || facts.career.length))) {
+      // Written from the verified facts, free and instant. The AI is asked only when the facts are too thin for that.
+      extraBio = coach ? null : profileSummary({
+        name: args.displayName,
+        female: facts?.extras?.female === true,
+        status: standing.status,
+        nationality: clean(ai["nationality"]),
+        position: clean(ai["position"]),
+        birthDate,
+        birthPlace: merged.birthPlace,
+        deathDate: facts?.deathDate ?? null,
+        club: inactive ? null : clean(ai["club"]),
+        lastClub: inactive ? standing.lastClub : null,
+        league: merged.league,
+        shirtNumber: clean(ai["shirtNumber"]),
+        nickname: merged.nicknames[0] ?? null,
+        clubs: careerClubs(finalCareer),
+        national: merged.nationalTeam,
+        honours: Array.isArray(ai["achievements"]) ? (ai["achievements"] as unknown[]).map((item) => clean(item)).filter((item): item is string => item !== null) : [],
+      });
+      extraBio ??= await aiProfileSummary(seedId(args.latinName, args.qid), {
+        name: args.displayName, birthDate, nationality: facts?.nationality,
+        position: facts?.position, career: careerSteps,
+      });
+    }
     const result: PlayerProfile = {
       id: seedId(args.latinName, args.qid),
       ...(args.role ? { role: args.role } : {}),
@@ -245,7 +315,7 @@ export async function profileFor(args: {
       status: standing.status,
       deathDate: facts?.deathDate ?? null,
       clubLogo: coach ? null : facts?.clubLogo ?? null,
-      nationalTeam: coach ? null : facts?.nationalTeam ?? null,
+      nationalTeam: coach ? null : merged.nationalTeam,
       lastClub: inactive ? standing.lastClub : null,
       lastYear: inactive ? standing.lastYear : null,
       position: clean(ai["position"]),
@@ -287,6 +357,14 @@ export async function profileFor(args: {
       sources: [...new Map(sources.map(s => [s.url, s])).values()],
       confidence:
         typeof ai["confidence"] === "number" ? Math.min(1, Math.max(0, ai["confidence"])) : 0.6,
+      birthPlace: merged.birthPlace,
+      nicknames: merged.nicknames,
+      weight: coach ? null : merged.weight,
+      league: coach || inactive ? null : merged.league,
+      positions: coach ? [] : merged.positions,
+      socials: merged.socials,
+      attention: wiki.attention ?? previous?.attention ?? null,
+      verification: merged.verification,
       lastUpdated: new Date().toISOString(),
     };
     cacheSet(`${key}:last`, result, 7 * 86400000);

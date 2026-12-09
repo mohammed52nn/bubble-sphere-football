@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { classifyAchievement, clubBars, formatPartialDate, groupAchievements, quickStats, stepDetails, yearsLabel } from "./profile-view";
+import { classifyAchievement, clubBars, formatPartialDate, groupAchievements, quickStats, statsNote, stepDetails, verificationLine, yearsLabel } from "./profile-view";
 
 const step = (club: string, period: string, matches?: number, goals?: number) => ({ club, period, note: null, matches: matches ?? null, goals: goals ?? null });
 
@@ -61,4 +61,24 @@ test("achievements are grouped and never repeated", () => {
   const g = groupAchievements(["الكرة الذهبية", "الكرة الذهبية ", "دوري أبطال أوروبا"]);
   expect(g.individual.length).toBe(1);
   expect(g.team.length).toBe(1);
+});
+
+test("the note under the numbers names every source they came from", () => {
+  const input = { career: [step("أ", "2000–2005", 100, 30)], position: "مهاجم" };
+  expect(quickStats(input).note).toBe("الأرقام كما هي مسجّلة في ويكي بيانات، وقد تقتصر على الدوري.");
+  expect(quickStats({ ...input, fromWikipedia: true }).note).toBe("الأرقام كما هي مسجّلة في ويكي بيانات وويكيبيديا، وقد تقتصر على الدوري.");
+  expect(statsNote(false, true)).toBe("الأرقام كما هي مسجّلة في ويكي بيانات لكل نادٍ، وقد تقتصر على الدوري.");
+  expect(statsNote(true, true)).toBe("الأرقام كما هي مسجّلة في ويكي بيانات وويكيبيديا لكل نادٍ، وقد تقتصر على الدوري.");
+});
+
+test("the verification line counts comparisons in correct Arabic, and is silent when nothing was compared", () => {
+  expect(verificationLine({ checked: 0, agreed: 0 })).toBeNull();
+  expect(verificationLine(undefined)).toBeNull();
+  expect(verificationLine(null)).toBeNull();
+  expect(verificationLine({ checked: 1, agreed: 1 })).toBe("تمت مطابقة معلومة واحدة بين مصادر مستقلة — الاتفاق: 1 من 1");
+  expect(verificationLine({ checked: 2, agreed: 1 })).toBe("تمت مطابقة معلومتين بين مصادر مستقلة — الاتفاق: 1 من 2");
+  expect(verificationLine({ checked: 5, agreed: 4 })).toBe("تمت مطابقة 5 معلومات بين مصادر مستقلة — الاتفاق: 4 من 5");
+  expect(verificationLine({ checked: 10, agreed: 10 })).toBe("تمت مطابقة 10 معلومات بين مصادر مستقلة — الاتفاق: 10 من 10");
+  expect(verificationLine({ checked: 11, agreed: 0 })).toBe("تمت مطابقة 11 معلومة بين مصادر مستقلة — الاتفاق: 0 من 11");
+  expect(verificationLine({ checked: 3, agreed: 9 })).toBe("تمت مطابقة 3 معلومات بين مصادر مستقلة — الاتفاق: 3 من 3"); // never more agreed than compared
 });
