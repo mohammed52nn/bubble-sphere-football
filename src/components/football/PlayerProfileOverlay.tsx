@@ -6,11 +6,12 @@ import { toast } from "sonner";
 import { LoadingOrb } from "./LoadingOrb";
 import { FavoriteButton } from "./FavoriteButton";
 import { Achievements } from "./profile/Achievements";
+import { AttentionPulse } from "./profile/AttentionPulse";
 import { CareerTimeline } from "./profile/CareerTimeline";
 import { ClubLogo } from "./profile/ClubLogo";
 import { PerformanceBars } from "./profile/PerformanceBars";
 import { QuickStatsStrip } from "./profile/QuickStatsStrip";
-import { clubBars, quickStats } from "@/lib/football/profile-view";
+import { clubBars, quickStats, statsNote, verificationLine } from "@/lib/football/profile-view";
 import { archetypeFor, clubAura } from "@/lib/football/club-aura";
 import { isVerifyDebug, useCurrentClubVerification } from "@/hooks/useCurrentClubVerification";
 import { formatDate, initialsOf, relativeTime } from "@/lib/football/format";
@@ -29,7 +30,7 @@ interface Props {
   origin?: { x: number; y: number } | null | undefined;
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function Field({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
   const [pulse, setPulse] = useState(0);
   return (
     <div
@@ -42,11 +43,11 @@ function Field({ label, value }: { label: string; value: string }) {
           /* no haptics */
         }
       }}
-      className={`glass-panel aura-rim cursor-pointer rounded-lg px-3 py-2 select-none ${pulse ? "field-pulse" : ""}`}
+      className={`glass-panel aura-rim cursor-pointer rounded-lg px-3 py-2 select-none ${wide ? "col-span-2 sm:col-span-3" : ""} ${pulse ? "field-pulse" : ""}`}
     >
       <dt className="text-[11px] tracking-wide text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 truncate text-sm font-medium text-foreground">
-        {value}
+      <dd className={`mt-0.5 text-sm font-medium text-foreground ${wide ? "break-words" : "truncate"}`}>
+        <bdi>{value}</bdi>
       </dd>
     </div>
   );
@@ -177,7 +178,7 @@ export function PlayerProfileOverlay({
   ].filter((x): x is string => !!x);
   // Only fields that have a value are shown: an empty box says nothing.
   const lastSeason = profile?.lastYear ? ` (آخر موسم ${profile.lastYear})` : "";
-  const fields: { label: string; value: string }[] = profile
+  const fields: { label: string; value: string; wide?: boolean }[] = profile
     ? [
         inactive
           ? { label: "آخر نادٍ", value: profile.lastClub ?? "" }
@@ -190,21 +191,37 @@ export function PlayerProfileOverlay({
               },
             ]
           : []),
-        { label: "المركز", value: profile.position ?? "" },
+        ...(isCoach || inactive ? [] : [{ label: "الدوري", value: profile.league ?? "" }]),
+        {
+          label: "المركز",
+          // Several names for the same line of the team ("جناح أيمن، مهاجم") are shown together.
+          value:
+            profile.positions && profile.positions.length > 1 && profile.positions[0] === profile.position
+              ? profile.positions.join("، ")
+              : (profile.position ?? ""),
+        },
         { label: "الجنسية", value: profile.nationality ?? "" },
         { label: status === "deceased" ? "العمر عند الوفاة" : "العمر", value: profile.age ? `${profile.age} سنة` : "" },
         ...(isCoach || inactive ? [] : [{ label: "القدم المفضلة", value: profile.preferredFoot ?? "" }]),
         ...(isCoach || inactive ? [] : [{ label: "الرقم", value: profile.shirtNumber ?? "" }]),
         { label: "الطول", value: profile.height ?? "" },
+        ...(isCoach ? [] : [{ label: "الوزن", value: profile.weight ?? "" }]),
         { label: "القيمة السوقية", value: profile.marketValue ?? "" },
         { label: "التقييم", value: profile.rating ?? "" },
+        // Longer texts take a whole row: they wrap instead of being cut off.
+        { label: "الاسم الكامل", value: sameName(profile.fullName, name) ? "" : (profile.fullName ?? ""), wide: true },
+        { label: "مسقط الرأس", value: profile.birthPlace ?? "", wide: true },
+        { label: (profile.nicknames?.length ?? 0) > 1 ? "الألقاب" : "اللقب", value: (profile.nicknames ?? []).join("، "), wide: true },
       ].filter((field) => field.value.trim() !== "")
     : [];
   // Hero: the club chip shows the verified club, or the last club for retired players (with its logo when it matches).
   const heroClub = inactive ? profile?.lastClub ?? null : displayedClub;
   const showLogo = !!profile?.clubLogo && (inactive ? true : displayedClub === profile?.club);
   const shirtNumber = isCoach || inactive ? null : profile?.shirtNumber ?? null;
-  const stats = profile ? quickStats({ career: profile.career, position: profile.position, nationalTeam: profile.nationalTeam }) : { cards: [], note: null };
+  const verification = profile ? verificationLine(profile.verification) : null;
+  // The note under the numbers names the infobox only when it really contributed to this profile.
+  const fromWikipedia = !!profile?.sources.some((source) => source.label.startsWith("صندوق المعلومات"));
+  const stats = profile ? quickStats({ career: profile.career, position: profile.position, nationalTeam: profile.nationalTeam, fromWikipedia }) : { cards: [], note: null };
   const bars = profile ? clubBars(profile.career, profile.position) : null;
   const bioSection = profile?.bio ? (
     <Section title="نبذة">
@@ -214,7 +231,7 @@ export function PlayerProfileOverlay({
   const performanceSection = bars ? (
     <Section title="الأداء مع كل نادٍ">
       <PerformanceBars rows={bars} />
-      <p className="mt-1.5 px-1 text-[10px] leading-relaxed text-muted-foreground/80">الأرقام كما هي مسجّلة في ويكي بيانات لكل نادٍ، وقد تقتصر على الدوري.</p>
+      <p className="mt-1.5 px-1 text-[10px] leading-relaxed text-muted-foreground/80">{statsNote(fromWikipedia, true)}</p>
     </Section>
   ) : null;
   const careerSection =
@@ -227,6 +244,37 @@ export function PlayerProfileOverlay({
     profile && profile.achievements.length > 0 ? (
       <Section title="الإنجازات">
         <Achievements items={profile.achievements} />
+      </Section>
+    ) : null;
+  const attentionSection = profile?.attention ? (
+    <Section title="الاهتمام الحالي">
+      <AttentionPulse attention={profile.attention} />
+    </Section>
+  ) : null;
+  // Official accounts listed on Wikidata. The server builds every address from a checked name; only http(s) is ever linked.
+  const socials = (profile?.socials ?? []).filter((link) => /^https?:\/\//.test(link.url));
+  const socialsSection =
+    socials.length > 0 ? (
+      <Section title="الحسابات الرسمية">
+        <ul className="flex flex-wrap gap-2">
+          {socials.map((link) => (
+            <li key={link.url} className="max-w-full">
+              <a
+                href={link.url}
+                target="_blank"
+                rel="noopener noreferrer nofollow"
+                className="glass-panel inline-flex max-w-full items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-silver focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <ExternalLink className="h-3 w-3 shrink-0" aria-hidden />
+                <span className="shrink-0">{link.label}</span>
+                {/* A long address is cut with "…" instead of pushing the screen wider. */}
+                <span dir="ltr" className="min-w-0 truncate text-muted-foreground">
+                  {link.handle}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
       </Section>
     ) : null;
   const [tickerPaused, setTickerPaused] = useState(false);
@@ -399,7 +447,7 @@ export function PlayerProfileOverlay({
 
               <dl className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {fields.map((field) => (
-                  <Field key={field.label} label={field.label} value={field.value} />
+                  <Field key={field.label} label={field.label} value={field.value} wide={!!field.wide} />
                 ))}
               </dl>
 
@@ -537,6 +585,8 @@ export function PlayerProfileOverlay({
                 </>
               )}
 
+              {attentionSection}
+
               <Section title="أخبار حديثة">
                 {profile.news.length === 0 ? (
                   <p className="glass-card px-4 py-5 text-center text-xs text-muted-foreground">
@@ -577,6 +627,8 @@ export function PlayerProfileOverlay({
                 )}
               </Section>
 
+              {socialsSection}
+
               {profile.sources.length > 0 && (
                 <Section title="المصادر">
                   <ul className="flex flex-wrap gap-2">
@@ -615,6 +667,7 @@ export function PlayerProfileOverlay({
                   </>
                 )}
               </p>
+              {verification && <p className="mt-1.5 px-1 text-[11px] text-balance text-muted-foreground">{verification}</p>}
               {isVerifyDebug() && verifiedClub && (
                 <pre
                   className="glass-panel mt-3 max-h-64 overflow-auto rounded-lg p-3 text-[10px] text-muted-foreground"

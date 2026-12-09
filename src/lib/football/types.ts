@@ -1,3 +1,7 @@
+import type { SocialLink } from "./wikidata-extras";
+
+export type { SocialLink };
+
 export type Fame = "global" | "known" | "emerging" | "unknown";
 
 export interface PlayerSeed {
@@ -32,6 +36,17 @@ export interface CareerStep {
   matches?: number | null | undefined;
   goals?: number | null | undefined;
   logo?: string | null | undefined;
+  /** English name and English Wikipedia article of the club: how two sources are known to mean the same club. */
+  en?: string | null | undefined;
+  article?: string | null | undefined;
+}
+
+/** How much people looked this player up on Wikipedia lately (public page reads, no key). */
+export interface Attention {
+  total: number;
+  days: number;
+  /** Daily reads, oldest first. */
+  series: number[];
 }
 
 export interface NationalTeamRecord {
@@ -87,6 +102,18 @@ export interface PlayerProfile {
   news: NewsItem[];
   sources: { label: string; url: string }[];
   confidence: number;
+  /** More facts, all optional: older saved profiles simply lack them. */
+  birthPlace?: string | null | undefined;
+  nicknames?: string[] | undefined;
+  weight?: string | null | undefined;
+  /** League of the current club. */
+  league?: string | null | undefined;
+  /** Every position he is said to play, the most specific first. */
+  positions?: string[] | undefined;
+  socials?: SocialLink[] | undefined;
+  attention?: Attention | null | undefined;
+  /** How many facts two or more independent sources were compared on, and on how many they agreed. */
+  verification?: { checked: number; agreed: number } | undefined;
   lastUpdated: string;
 }
 
