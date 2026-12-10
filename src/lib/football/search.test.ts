@@ -103,6 +103,52 @@ test("when the position filter finds nothing, the unfiltered answer is shown hon
   expect(result?.interpretation).toContain("لم نجد");
 });
 
+// ---- league and nation lists: the players people look up now come first -------------------------
+
+/** Listed the way Wikidata gives them (most languages first): the veterans lead, the two rising players are far behind. */
+const listed = ["Veteran A", "Veteran B", "Veteran C", "Rising D", "Rising E", "Quiet F"];
+const reads: Record<string, number> = { "Veteran A": 100, "Veteran B": 200, "Veteran C": 300, "Rising D": 9000, "Rising E": 7000, "Quiet F": 50 };
+const listRows = () => bindings(listed.map((en, i) => ({ p: wd(`Q${100 + i}`), en, ar: "", teamL: "نادٍ", links: String(90 - i * 10) })));
+const enwikiAnswer = () => ({
+  entities: Object.fromEntries(listed.map((en, i) => [`Q${100 + i}`, { sitelinks: { enwiki: { site: "enwiki", title: en } } }])),
+});
+const readsAnswer = (only: string[] = listed) => ({
+  query: { pages: only.map((en, i) => ({ pageid: i + 1, title: en, pageviews: { "2026-12-01": reads[en] ?? 0, "2026-12-02": 0 } })) },
+});
+const listWeb = (extra: (decoded: string) => unknown) => {
+  handler = (_url, decoded) => (decoded.includes("query.wikidata.org") ? listRows() : extra(decoded));
+};
+const wikipediaFor = (only?: string[]) => (decoded: string) => {
+  if (decoded.includes("wbgetentities") && decoded.includes("sitefilter=enwiki")) return enwikiAnswer();
+  if (decoded.includes("prop=pageviews")) return readsAnswer(only);
+  return {};
+};
+const firstThree = (result: Awaited<ReturnType<typeof engineSearch>>) => result?.hits.slice(0, 3).map((h) => h.latinName);
+
+test("a league's list puts the players people look up now on top, not only those with the most languages", async () => {
+  listWeb(wikipediaFor());
+  const result = await engineSearch("الدوري السعودي");
+  expect(firstThree(result)).toEqual(["Rising D", "Rising E", "Veteran C"]);
+  expect([...(result?.hits.map((h) => h.latinName) ?? [])].sort()).toEqual([...listed].sort()); // nobody is lost on the way
+});
+
+test("a nation's list is ordered the same way", async () => {
+  listWeb(wikipediaFor());
+  expect(firstThree(await engineSearch("افضل لاعبي مصر"))).toEqual(["Rising D", "Rising E", "Veteran C"]);
+});
+
+test("when Wikipedia cannot be reached, the list keeps the order it came in", async () => {
+  listWeb(() => {
+    throw new Error("wikipedia down");
+  });
+  expect(firstThree(await engineSearch("الدوري السعودي"))).toEqual(["Veteran A", "Veteran B", "Veteran C"]);
+});
+
+test("reads that cover under half of the list are not trusted", async () => {
+  listWeb(wikipediaFor(["Rising D"]));
+  expect(firstThree(await engineSearch("الدوري السعودي"))).toEqual(["Veteran A", "Veteran B", "Veteran C"]);
+});
+
 test("a common name shows the other notable footballers who share it", async () => {
   handler = (url, decoded) => {
     if (decoded.includes("wbsearchentities")) return { search: [{ id: "Q10" }, { id: "Q11" }, { id: "Q12" }] };

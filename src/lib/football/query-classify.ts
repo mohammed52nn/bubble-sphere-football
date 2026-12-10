@@ -186,6 +186,19 @@ export function shuffled<T>(items: readonly T[], random: () => number = Math.ran
   return copy;
 }
 
+/**
+ * Keep the most notable first, vary the rest so repeated searches feel alive. `pool` is how many of the best
+ * are considered at all: with a list ordered by reads it keeps the variety from reaching down to obscure players.
+ */
+export function shuffleTop<T>(
+  items: readonly T[],
+  n: number,
+  pool: number = Infinity,
+  random: () => number = Math.random,
+): T[] {
+  return [...items.slice(0, 3), ...shuffled(items.slice(3, pool), random)].slice(0, n);
+}
+
 /** Folded form for forgiving name comparison: accents, hamza, case and punctuation do not matter. */
 export const foldName = normAr;
 
