@@ -14,6 +14,7 @@ import {
   parseCompareParams,
   positionGroup,
   seededRng,
+  UPDATE_NOTICE,
 } from "./compare";
 import type { CareerStep, PlayerProfile, PlayerSeed } from "./types";
 
@@ -450,5 +451,14 @@ describe("compare share link", () => {
     expect(compareSeedsFromParams(parseCompareParams({ a: "X~Q1~س" }))).toBeNull();
     expect(compareSeedsFromParams(parseCompareParams({ a: "X~Q1~س", b: "X~Q1~س" }))).toBeNull();
     expect(parseCompareParams({ a: "x".repeat(400) })).toEqual({});
+  });
+});
+
+describe("the standing update notice", () => {
+  test("says the comparisons are being updated, unfinished, and may be wrong or incomplete", () => {
+    expect(UPDATE_NOTICE.title).toContain("قيد التحديث");
+    expect(UPDATE_NOTICE.body).toContain("لم تكتمل");
+    expect(UPDATE_NOTICE.body).toContain("أخطاء");
+    expect(UPDATE_NOTICE.body).toContain("ناقصة");
   });
 });

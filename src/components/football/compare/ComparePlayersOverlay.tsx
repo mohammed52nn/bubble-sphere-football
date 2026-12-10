@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Info, Pencil, Plus, Share2, X } from "lucide-react";
 import { toast } from "sonner";
 import { CompareSection } from "./CompareSection";
+import { CompareUpdateNotice } from "./CompareUpdateNotice";
 import { FaceOff, type FaceSideData } from "./FaceOff";
 import { PlayerPicker } from "./PlayerPicker";
 import { Portrait } from "./Portrait";
@@ -453,6 +454,9 @@ export function ComparePlayersOverlay({
             </div>
           </div>
         </div>
+
+        {/* On both views: the comparisons are still being updated and may be wrong or incomplete. */}
+        <CompareUpdateNotice className="mx-4 mt-3" />
 
         {showingResult ? (
           <div key="result" className="animate-overlay-in">
