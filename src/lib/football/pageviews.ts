@@ -1,7 +1,7 @@
 /**
  * Wikipedia reads ("page views") per article, read from the answer of the free MediaWiki action
- * `action=query&prop=pageviews` (last 60 days, one value per day). Pure parsing only: the request lives
- * in `popularity.server.ts`. Reads are a public, key-free measure of who people look up right now.
+ * `action=query&prop=pageviews` (last 60 days, one value per day). Pure parsing and ordering only: the
+ * requests live in `popularity.server.ts`. Reads are a public, key-free measure of who people look up right now.
  */
 
 export interface Pageviews {
@@ -58,4 +58,41 @@ export function parsePageviews(data: unknown): Map<string, Pageviews> {
     });
   }
   return out;
+}
+
+/**
+ * Item id → title of its English Wikipedia article, from `action=wbgetentities&props=sitelinks&sitefilter=enwiki`.
+ * Items without an English article are missing; bad input gives an empty map.
+ */
+export function parseEnwikiTitles(data: unknown): Map<string, string> {
+  const out = new Map<string, string>();
+  const entities = isRecord(data) ? data["entities"] : undefined;
+  if (!isRecord(entities)) return out;
+  for (const [id, entity] of Object.entries(entities)) {
+    if (!/^Q\d+$/.test(id) || !isRecord(entity)) continue;
+    const links = entity["sitelinks"];
+    const link = isRecord(links) ? links["enwiki"] : undefined;
+    const title = isRecord(link) ? link["title"] : undefined;
+    if (typeof title === "string" && title.trim()) out.set(id, title.trim());
+  }
+  return out;
+}
+
+/**
+ * Puts the players people look up most (their reads over 60 days) first. Players with no number keep their old
+ * order after the others. When the numbers cover under half of the list they say too little to trust, and null is
+ * returned so the caller keeps the order it had.
+ */
+export function rankByViews<T extends { qid?: string | undefined }>(
+  hits: readonly T[],
+  views: ReadonlyMap<string, number> | null,
+): T[] | null {
+  if (!views || hits.length === 0) return null;
+  const viewsOf = (hit: T): number | undefined =>
+    hit.qid === undefined ? undefined : views.get(hit.qid);
+  const known = hits.filter((hit) => viewsOf(hit) !== undefined);
+  if (known.length * 2 < hits.length) return null;
+  const unknown = hits.filter((hit) => viewsOf(hit) === undefined);
+  // `sort` is stable: players with equal reads keep the order they came in.
+  return [...known].sort((a, b) => (viewsOf(b) ?? 0) - (viewsOf(a) ?? 0)).concat(unknown);
 }

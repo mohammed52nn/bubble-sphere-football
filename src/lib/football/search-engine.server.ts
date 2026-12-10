@@ -1,10 +1,10 @@
 /** Self-sufficient search engine: Wikidata + fixed keyword tables. No AI credits needed. */
 import { cacheGet, cacheSet, cached } from "./cache.server";
 import { isClearWinner, nameTokens, notableNamesakes, rankCandidates, type Candidate, type Channel, type Ranked } from "./candidate-score";
-import { classifyQuery, cleanLabel, normAr, pickPrimary, plainTerms, shuffled, spellingVariants, type PositionDef } from "./query-classify";
+import { classifyQuery, cleanLabel, normAr, pickPrimary, plainTerms, shuffled, shuffleTop, spellingVariants, type PositionDef } from "./query-classify";
 import { packFor } from "./player-pack";
-import { pageviewsFor } from "./popularity.server";
-import { articleKey } from "./pageviews";
+import { pageviewsFor, viewsByQid } from "./popularity.server";
+import { articleKey, rankByViews } from "./pageviews";
 import { ROSTER } from "./roster";
 import { wikiFetch } from "./wiki-fetch.server";
 
@@ -86,7 +86,7 @@ async function leaguePlayers(leagueQid: string, position?: PositionDef | null): 
     ${positionFilter(position)}
     OPTIONAL { ?team rdfs:label ?teamL FILTER(lang(?teamL)="ar") }
     ${LABELS} } ORDER BY DESC(?links) LIMIT 40`, 28000);
-  return shuffleTop(toHits(rows), 9);
+  return leaderboard(toHits(rows), 9);
 }
 
 async function nationPlayers(nationQid: string, position?: PositionDef | null): Promise<EngineHit[]> {
@@ -96,13 +96,21 @@ async function nationPlayers(nationQid: string, position?: PositionDef | null): 
     ?p wikibase:sitelinks ?links . FILTER(?links > ${position ? 6 : 12})
     ${positionFilter(position)}
     ${LABELS} } ORDER BY DESC(?links) LIMIT 30`);
-  return shuffleTop(toHits(rows), 9);
+  return leaderboard(toHits(rows), 9);
 }
 
-/** Keep the most notable first, vary the rest so repeated searches feel alive. */
-function shuffleTop(hits: EngineHit[], n: number): EngineHit[] {
-  const head = hits.slice(0, 3);
-  return [...head, ...shuffled(hits.slice(3))].slice(0, n);
+/** How many of the best-read players the varied part of a list may come from (the first three always stay on top). */
+const VARIED_POOL = 15;
+
+/**
+ * Orders a league or nation list by what people look up now (Wikipedia reads over 60 days) instead of by the number
+ * of languages alone, then keeps the first three and varies the rest. Only an improvement, never a requirement: if
+ * the numbers cannot be had in time, the list keeps the order it came in.
+ */
+async function leaderboard(hits: EngineHit[], n: number): Promise<EngineHit[]> {
+  const ids = hits.flatMap((hit) => (hit.qid ? [hit.qid] : []));
+  const ranked = rankByViews(hits, await viewsByQid(ids));
+  return ranked ? shuffleTop(ranked, n, VARIED_POOL) : shuffleTop(hits, n);
 }
 
 interface Entity extends Candidate {
