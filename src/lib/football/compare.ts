@@ -145,6 +145,12 @@ export const MIN_CAPS_FOR_RATE = 10;
 export const BASIS_NOTE =
   "الأرقام تخص المسيرة كاملة كما سجّلتها ويكي بيانات (وقد تقتصر على الدوري)، وليست لموسم أو بطولة بعينها.";
 
+/** A standing caution on top of the comparison screen while the feature is still being finished. */
+export const UPDATE_NOTICE = {
+  title: "المقارنات قيد التحديث",
+  body: "لم تكتمل بعد، وقد تحتوي على أخطاء أو معلومات ناقصة.",
+} as const;
+
 export type MetricId =
   | "club_matches"
   | "club_goals"
