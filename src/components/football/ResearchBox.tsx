@@ -1,8 +1,9 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RefreshCw, Search, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 import { useSoundEnabled } from "@/hooks/useSoundEnabled";
 import { useSearchSuggestions } from "@/hooks/useSearchSuggestions";
 import { AccountMenu } from "@/components/auth/AccountMenu";
+import { MenuIcon } from "@/components/football/MenuIcon";
 import {
   SUGGESTIONS_ID,
   SearchSuggestions,
@@ -23,6 +24,10 @@ interface Props {
   onFocusChange: (focused: boolean) => void;
   /** Shown directly above the search field (the "compare players" entry). */
   aboveSearch?: ReactNode | undefined;
+  /** Opens the home menu; the menu button is drawn only when this is given. */
+  onOpenMenu?: (() => void) | undefined;
+  /** The menu is open right now (for screen readers). */
+  menuOpen?: boolean | undefined;
 }
 
 export function ResearchBox({
@@ -35,8 +40,15 @@ export function ResearchBox({
   onShuffle,
   onFocusChange,
   aboveSearch,
+  onOpenMenu,
+  menuOpen,
 }: Props) {
   const [draft, setDraft] = useState(value);
+  // A search started somewhere else (the home menu's examples) must show in the field too. While the
+  // visitor types, `value` stays as it was, so this never overwrites what is being typed.
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
   const sound = useSoundEnabled();
   const input = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -67,11 +79,26 @@ export function ResearchBox({
     // `relative z-30`: the list must stay above the bubbles that float below the search box.
     <div className="animate-rise-in relative z-30 px-4 pt-[max(0.75rem,env(safe-area-inset-top))]">
       <div className="mx-auto w-full max-w-xl">
-        <div className="flex items-center justify-between gap-3 px-1 pb-2">
-          <h1 className="font-display text-silver-gradient text-lg leading-none font-bold tracking-tight">
-            فقاعات كرة القدم
-          </h1>
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1 pb-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {onOpenMenu ? (
+              <button
+                type="button"
+                onClick={onOpenMenu}
+                aria-label="فتح القائمة"
+                aria-haspopup="dialog"
+                aria-expanded={menuOpen === true}
+                className="glass-panel flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-silver/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              >
+                <MenuIcon className="h-5 w-5" />
+              </button>
+            ) : null}
+            {/* A little smaller on narrow phones, so the menu button next to it never pushes the buttons onto a second row. */}
+            <h1 className="font-display text-silver-gradient text-[length:clamp(1rem,4.6vw,1.125rem)] leading-none font-bold tracking-tight">
+              فقاعات كرة القدم
+            </h1>
+          </div>
+          <div className="ms-auto flex items-center gap-2">
             <AccountMenu />
             <button
               type="button"

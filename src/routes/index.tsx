@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useLocation, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -6,13 +6,16 @@ import { StadiumBackground } from "@/components/football/StadiumBackground";
 import { ResearchBox } from "@/components/football/ResearchBox";
 import { BubbleField } from "@/components/football/BubbleField";
 import { BubbleMenu } from "@/components/football/BubbleMenu";
+import { MenuDrawer, type FavoritesState } from "@/components/football/MenuDrawer";
 import { CompareEntry } from "@/components/football/compare/CompareEntry";
 import { ComparePlayersOverlay } from "@/components/football/compare/ComparePlayersOverlay";
 import { PlayerProfileOverlay } from "@/components/football/PlayerProfileOverlay";
 import { SmartLoaderInline, SmartLoaderScreen } from "@/components/football/SmartLoader";
+import { useAuthSession } from "@/hooks/useAuthSession";
 import { useBubbleField } from "@/hooks/useBubbleField";
 import { useFavoritePlayers } from "@/hooks/useFavoritePlayers";
 import { useOnline } from "@/hooks/useSmartProgress";
+import { useRecentPlayers } from "@/hooks/useRecentPlayers";
 import { discoverPlayers, getPlayerProfile } from "@/lib/football.functions";
 import type { PlayerSeed } from "@/lib/football/types";
 import { HOME_SIZE } from "@/lib/football/home-pool";
@@ -55,10 +58,17 @@ function Index() {
   const [active, setActive] = useState<PlayerSeed | null>(null);
   // Where the tapped bubble was, so the profile can open out of it.
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
-  const openPlayer = useCallback((seed: PlayerSeed, from?: { x: number; y: number }) => {
-    setOrigin(from ?? null);
-    setActive(seed);
-  }, []);
+  // Profiles opened on this device: the "Recent" part of the menu.
+  const recents = useRecentPlayers();
+  const { remember } = recents;
+  const openPlayer = useCallback(
+    (seed: PlayerSeed, from?: { x: number; y: number }) => {
+      setOrigin(from ?? null);
+      setActive(seed);
+      remember(seed);
+    },
+    [remember],
+  );
   // Player comparison: both sides empty, one chosen (from a bubble's menu) or both (from a shared link).
   const [compare, setCompare] = useState<{ a: PlayerSeed | null; b: PlayerSeed | null } | null>(null);
   // A shared link opens straight away: ?p=name a player's profile, ?a=…&b=… a comparison.
@@ -108,7 +118,26 @@ function Index() {
     toast.success(result.changed === "pinned" ? "تم تثبيت اللاعب في الفقاعات." : "تم إلغاء تثبيت اللاعب.");
   };
 
-  const paused = active !== null || typing || menu !== null || compare !== null;
+  // The home menu (the round button at the top): favourites, pins, a guide and the profiles opened last.
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const { user, loading: authLoading } = useAuthSession();
+  const navigate = useNavigate();
+  const href = useLocation({ select: (location) => location.href });
+  const favoriteSeeds = useMemo(
+    () => (drawerOpen ? favorites.favorites.map(favoriteToSeed) : []),
+    [drawerOpen, favorites.favorites],
+  );
+  const favoritesState: FavoritesState = authLoading
+    ? { status: "loading" }
+    : !user
+      ? { status: "signed-out" }
+      : favorites.loading
+        ? { status: "loading" }
+        : favorites.failed
+          ? { status: "failed" }
+          : { status: "ready", items: favoriteSeeds };
+
+  const paused = active !== null || typing || menu !== null || compare !== null || drawerOpen;
 
   const needSeeds = useCallback(async () => {
     const result = await discoverPlayers({ data: { query: query || null, exclude: [] } });
@@ -220,6 +249,8 @@ function Index() {
         onShuffle={() => setRefreshCount((count) => count + 1)}
         onFocusChange={setTyping}
         aboveSearch={<CompareEntry onOpen={() => setCompare({ a: null, b: null })} />}
+        onOpenMenu={() => setDrawerOpen(true)}
+        menuOpen={drawerOpen}
       />
 
       <SmartLoaderInline active={searching} done={!discovery.isFetching} />
@@ -256,6 +287,23 @@ function Index() {
             });
           }}
           onClose={closeMenu}
+        />
+      )}
+
+      {drawerOpen && (
+        <MenuDrawer
+          favorites={favoritesState}
+          pins={pins}
+          recent={recents.recent}
+          onOpenPlayer={openPlayer}
+          onUnpin={pinToggle}
+          onSearch={setQuery}
+          onClearRecent={recents.clear}
+          onSignIn={() => void navigate({ to: "/auth", search: { redirect: href } })}
+          onOpenFavorites={() => void navigate({ to: "/favorites" })}
+          onOpenHall={() => void navigate({ to: "/players" })}
+          onRetryFavorites={() => void favorites.refetch()}
+          onClose={() => setDrawerOpen(false)}
         />
       )}
 
